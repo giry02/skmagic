@@ -139,6 +139,18 @@ test('28 leaves the saved phone unchanged until the new number PASS succeeds', (
   assert.equal(stateItems(choose(chat, '다른 항목 변경'))['계약자 휴대폰 번호'], '010-••••-9876');
 });
 
+test('28 returns to the phone input when shared PASS declines without changing the profile', () => {
+  const chat = begin(28);
+  verify(chat);
+  choose(chat, '계약자 휴대폰');
+  choose(chat, 'PASS 본인인증', { '휴대폰 번호': '010-0000-0018' });
+  const declined = choose(chat, '본인인증 확인');
+  assert.equal(declined.screen.id, 'commonPassRetry');
+  assert.ok(!declined.messages.some(({ text }) => /변경했어요/.test(text)));
+  assert.equal(choose(chat, '정보 다시 입력').screen.id, 's2');
+  assert.equal(stateItems(choose(chat, '뒤로'))['계약자 휴대폰 번호'], '010-••••-1234');
+});
+
 test('29 matches both the contract and service address and distinguishes filter delivery needs', () => {
   const prepare = () => {
     const chat = begin(29);

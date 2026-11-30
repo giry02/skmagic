@@ -303,6 +303,25 @@ test("45 retains the settled tender, selected term, and known payment date on it
   assert.equal(value(sent, "결제일"), undefined);
 });
 
+test("45 separates a declined card PASS or electronic signature from payment success", () => {
+  for (const account of [false, true]) {
+    const chat = begin(45, "2026-11-26T09:00:00+09:00");
+    for (const label of ["선납 금액·할인 확인", "대상 계약 확인"]) go(chat, label);
+    approve(chat);
+    for (const label of ["1년 금액 확인", "계속하기", "선납 진행", "발행하지 않기", "선납 결제수단 확인"]) go(chat, label);
+    go(chat, account ? "실시간 계좌이체" : "카드");
+    go(chat, account ? "다른 계좌로 이체" : "다른 카드로 납부");
+    if (account) go(chat, "계좌 확인", { 은행: "신한은행", 계좌번호: "000000000018" });
+    else go(chat, "카드 정보 확인", { 카드번호: "0000000000000018", 할부기간: "일시불" });
+    go(chat, account ? "PASS 전자서명" : "PASS 본인인증");
+    const declined = go(chat, account ? "전자서명 확인" : "본인인증 확인");
+    assert.equal(declined.screen.id, "commonPassRetry");
+    assert.equal(chat.context.prepaidPaymentDate, undefined);
+    assert.ok(!declined.actions.some(({ label }) => label.includes("영수증")));
+    assert.equal(go(chat, "정보 다시 입력").screen.id, account ? "prepaidNewAccount" : "prepaidNewCard");
+  }
+});
+
 test("46 confirms the selected order before displaying the masked refund account", () => {
   const chat = begin(46);
   go(chat, "선납 환불 확인");

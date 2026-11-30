@@ -4246,6 +4246,7 @@ window.SKIX_PARTNER_CARDS = [
   };
   const otpAttemptLimit = 5;
   const passRetryLimit = 5;
+  const declinedDemoPassInput = { phone: '01000000018', card: '0000000000000018', account: '000000000018' };
   const monthlyPaymentIntent = /(?:당월|이번\s*달).*(?:납부|결제).*(?:결과|확인|했|됐)/u;
   const penaltyIntent = /위약금|해약비|(?:해약|해지).*(?:얼마|비용)/u;
   const otpValidityMs = 180_000;
@@ -6664,12 +6665,12 @@ window.SKIX_PARTNER_CARDS = [
           this.context.prepaidPayment = { instrument: `${savedCard.title} · ${savedCard.masked}` };
         } else if (screen === 'prepaidNewCard' && values.카드번호) {
           this.context.prepaidPayment = { instrument: '카드 · 끝자리 ' + values.카드번호.replace(/\D/g, '').slice(-4),
-            installment: values.할부기간 };
+            installment: values.할부기간, passDeclined: normalize(values.카드번호) === declinedDemoPassInput.card };
         } else if (screen === 'prepaidTransfer' && label === '등록 계좌로 이체') {
           this.context.prepaidPayment = { instrument: '실시간 계좌이체 · KB국민은행 · ••••-••••-1234' };
         } else if (screen === 'prepaidNewAccount' && values.계좌번호) {
           this.context.prepaidPayment = { instrument: '실시간 계좌이체 · ' + values.은행
-            + ' · 끝자리 ' + values.계좌번호.replace(/\D/g, '').slice(-4) };
+            + ' · 끝자리 ' + values.계좌번호.replace(/\D/g, '').slice(-4), passDeclined: normalize(values.계좌번호) === declinedDemoPassInput.account };
         }
         if (screen === 's5') this.context.prepaidTax = label === '세금계산서 발행';
         if (screen === 'prepaidVirtual' && values['납부 마감일']) {
@@ -6725,7 +6726,9 @@ window.SKIX_PARTNER_CARDS = [
         if (edit && this.context.phoneVerified && this.isKnownSessionOwner()) {
           const entries = Object.entries(edit.fields);
           if (entries.every(([, field]) => values[field])) {
-            this.context.customerDraft = { source: screen, profile: Object.fromEntries(entries.map(([title, field]) =>
+            this.context.customerDraft = { source: screen,
+              passDeclined: normalize(values[edit.fields['계약자 휴대폰 번호']]) === declinedDemoPassInput.phone,
+              profile: Object.fromEntries(entries.map(([title, field]) =>
               [title, maskCustomerField(title, values[field])])) };
           }
         }
@@ -6987,13 +6990,17 @@ window.SKIX_PARTNER_CARDS = [
       if (this.context.passFailures > passRetryLimit) {
         this.context.auth = undefined;
         this.synthetic('인증 시도 횟수를 초과했어요. 추가 문의가 있으세요?', {
-          id: 'passRetryLimit', kind: 'exception', actions: [['추가 문의', '$menu'], ['상담 종료', '$finish']]
+          id: 'commonPassRetryLimit', kind: 'exception', actions: [['추가 문의', '$menu'], ['상담 종료', '$finish']]
         });
         return;
       }
       const actions = [['다시 인증하기', '$retryPass']];
-      if (this.scenario.no === 3 && ['S04', 'S05'].includes(auth.source)) actions.push(['정보 다시 입력', auth.source]);
-      this.synthetic(`${auth.method}을 완료하지 못했어요. 다시 시도해 주세요.`, { id: 'passRetry', kind: 'exception', actions });
+      const { no } = this.scenario;
+      const changeEntry = no === 3 && ['S04', 'S05'].includes(auth.source) || no === 28 && ['s2', 'passRetry'].includes(auth.source);
+      const prepaidEntry = no === 45 ? { prepaidCardConfirm: 'prepaidNewCard', prepaidTransferSign: 'prepaidNewAccount' }[auth.source] : undefined;
+      const entry = changeEntry ? auth.source : prepaidEntry;
+      if (entry) actions.push(['정보 다시 입력', entry]);
+      this.synthetic(`${auth.method}을 완료하지 못했어요. 다시 시도해 주세요.`, { id: 'commonPassRetry', kind: 'exception', actions });
     }
 
     execute(target, label = '', values = {}) {
@@ -7063,7 +7070,10 @@ window.SKIX_PARTNER_CARDS = [
           break;
         case '$authSuccess': {
           const auth = this.context.auth;
-          if (no === 3 && ['S04', 'S05'].includes(auth.source) && this.demoPaymentEditCase() === 'authFailure') {
+          const paymentEditDenied = no === 3 && ['S04', 'S05'].includes(auth.source) && this.demoPaymentEditCase() === 'authFailure';
+          const phoneChangeDenied = no === 28 && auth.target === 's7' && this.context.customerDraft?.passDeclined;
+          const prepaidDenied = no === 45 && auth.target === 'prepaidPaid' && this.context.prepaidPayment?.passDeclined;
+          if (paymentEditDenied || phoneChangeDenied || prepaidDenied) {
             this.failPass(auth);
             break;
           }

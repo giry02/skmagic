@@ -92,10 +92,10 @@ test('03 keeps lookup, authorization and save failures out of the completion pat
   assert.equal(choose(retry, '취소').screen.id, 'S04');
   choose(retry, 'PASS 본인인증', cardInput);
   for (let attempt = 1; attempt <= 5; attempt += 1) {
-    assert.equal(choose(retry, '본인인증 확인').screen.id, 'passRetry');
+    assert.equal(choose(retry, '본인인증 확인').screen.id, 'commonPassRetry');
     assert.equal(choose(retry, '다시 인증하기').screen.id, '$auth');
   }
-  assert.equal(choose(retry, '본인인증 확인').screen.id, 'passRetryLimit');
+  assert.equal(choose(retry, '본인인증 확인').screen.id, 'commonPassRetryLimit');
   assert.ok(!retry.context.paymentEditEvents.includes('IF_AICC_P006'));
 });
 
