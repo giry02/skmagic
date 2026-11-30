@@ -342,7 +342,7 @@
           paymentAmount: 24900, registeredPayment: 'account'
         },
         highArrearsPayment: { ...choice('계약의 지난 미납요금 전체를 납부해요. ' + invoiceWarning, choosePayment('otherPayer', 'receiptPaymentMethods'), [item('납부 금액', '[납부 금액]')]), paymentAmount: 59700 },
-        otherPayer: choice('등록된 결제수단은 다른 분 명의예요. 가상계좌로 입금하거나 상담사를 통해 납부 방법을 확인해 주세요.', [['가상계좌', 'receiptVirtual'], ['상담사 연결', '$handoff']]),
+        otherPayer: choice('등록된 결제수단은 다른 분 명의예요. 가상계좌로 입금하거나 상담사를 통해 납부 방법을 확인해 주세요.', [['가상계좌', 'otherPayerReceiptVirtual'], ['상담사 연결', '$handoff']]),
         naverArrearsDetails: {
           ...result('선택하신 네이버 구독 계약의 지난달까지 미납 내역이에요.', [
             ['미납금 납부', 'naverPayment'], ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract']
@@ -418,11 +418,12 @@
   const field = (message, fields, actions, extra = {}) => ({ kind: 'input', message, fields, actions, ...extra });
   const handoff = (message, actions = [['상담사 연결', '$handoff'], ['다른 문의', '$menu']]) =>
     ({ ...choice(message, actions), kind: 'handoff' });
-  const noMatch = (target) => notice('일치하는 고객 정보가 없어 이 접수 내역을 확인할 수 없어요.', [
-    ['다시 확인하기', target], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
+  const noMatch = () => notice('일치하는 고객 정보가 없어 서비스 접수 내역을 확인할 수 없어요.', [
+    ['다시 확인하기', '$retryVisitApplicant'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
   ]);
   const unsupportedAddress = { fields: ['주소'], match: '^해외(?:\\s*(?:배송|주소))?$' };
   const close = [['다른 문의', '$menu'], ['상담 종료', '$finish']];
+  const closeVisit = [['추가 문의', '$menu'], ['상담 종료', '$finish']];
   const unrestrictedService = [['다른 분리·재설치 접수', '@8'], ['고장 상담', '@11'], ['추가 문의', '$menu']];
   const moveDate = (label, sample) => ({ label, placeholder: '방문 날짜 선택', type: 'date', sample });
   const visitPhone = { label: '서비스 당일 연락받으실 휴대폰 번호', placeholder: '휴대폰 번호', type: 'tel', sample: '010-0000-1234' };
@@ -884,7 +885,8 @@
         ] } },
         S03: { message: '선택하신 AS 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
         S04: { message: '선택하신 분리·재설치 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
-        S06: { addActions: [['AS 방문 접수', '@12'], ['다른 문의', '$menu']] },
+        S05: noMatch(),
+        S06: { message: '예정된 방문 서비스를 찾을 수 없어요.', actions: [['AS 방문 접수', '@12'], ...closeVisit] },
       }
     },
     14: {
@@ -910,7 +912,7 @@
         S05: field('서비스 당일에 연락받으실 전화번호를 입력해 주세요.', [
           { label: '연락요청번호', placeholder: '휴대폰 번호 또는 지역번호 포함', type: 'tel', sample: '010-0000-1234' }
         ], [['변경 요청', '$commitVisitChange'], ['뒤로', 'S02']], { secure: true }),
-        S09: { addActions: [['AS 방문 접수', '@12'], ['다른 문의', '$menu']] },
+        S09: { message: '예정된 방문 서비스를 찾을 수 없어요.', actions: [['AS 방문 접수', '@12'], ...closeVisit] },
         S10: { actions: [['접수취소', '@15'], ['접수내용 변경', '$visitChange'], ['접수 내역 확인', '@13'], ...close] },
         moveDateForChange: field('이사와 관련된 방문이면 이사 예정일을 입력해 주세요.', [
           { label: '이사 예정일', placeholder: 'YYYY-MM-DD', type: 'date', sample: '2026-11-30', required: false }
@@ -918,7 +920,7 @@
         editSymptomPicker: choice('변경할 접수 증상의 분류를 선택해 주세요.', []),
         customSymptom: field('변경할 증상을 입력해 주세요.', ['symptom'], [['증상 확인', '$symptom'], ['뒤로', '$symptom']], { lookupOnSubmit: true }),
         editSymptomConfirm: choice('선택한 증상으로 변경할까요?', [['변경 요청', '$commitVisitChange'], ['다시 선택', '$symptom']]),
-        missingCustomer: noMatch('phoneInput')
+        missingCustomer: noMatch()
       }
     },
     15: {
@@ -936,9 +938,12 @@
           ['기타', '$selectCancellationReason'], ['나가기', '$menu'], ['취소 요청', '$commitVisitCancellation']
         ] },
         S04: { resolve: { default: 'S03' } },
-        S05: { addActions: [['접수 내역 확인', '@13'], ['상담 종료', '$finish']] },
-        S06: { message: '취소할 서비스 접수 내역을 찾지 못했어요. 서비스를 받으실 분의 휴대폰 번호를 확인해 주세요. 서비스 접수 안내 알림톡이 있다면 거기서도 취소할 수 있어요.' },
-        missingCustomer: noMatch('S01')
+        S05: { actions: [...closeVisit, ['접수 내역 확인', '@13']] },
+        S06: {
+          message: '취소할 서비스 접수 내역을 찾지 못했어요. 서비스를 받으실 분의 휴대폰 번호를 확인해 주세요. 서비스 접수 안내 알림톡이 있다면 거기서도 취소할 수 있어요.',
+          actions: [['다시 확인하기', '$retryVisitApplicant'], ...closeVisit]
+        },
+        missingCustomer: noMatch()
       }
     },
     16: {
@@ -956,8 +961,9 @@
         ] } },
         S03: {
           message: '제품 배송 정보를 확인해 드릴게요.',
-          actions: [['계속하기', 'S07']]
+          actions: [['추가 문의', 'S07']]
         },
+        S04: { actions: [['추가 문의', 'S07']] },
         pending5: { ...handoff('배송 주문을 확인하려면 상담사에게 문의해 주세요.'), condition: '배송 주문 상담 확인' }
       }
     },
@@ -981,17 +987,20 @@
           message: '선택하신 주문의 배송 정보예요. 어떤 정보를 바꾸거나 전달할까요?',
           actions: [['배송주소 수정', '$deliveryEditAddress'], ['배송일정 수정', '$deliveryEditDate'], ['설치마스터 전달 요청', 'S06']]
         },
-        packageChange: choice('패키지 주문은 구성 제품 전체의 배송주소 또는 배송일이 함께 변경돼요.', [
-          ['확인', '$confirmPackageChange'], ['뒤로', 'S03']
+        packageAddressChange: choice('패키지 상품의 배송주소를 바꾸면 패키지에 포함된 모든 제품의 배송주소가 함께 변경돼요.', [
+          ['확인', 'S04'], ['뒤로', '$deliveryOrder']
+        ]),
+        packageDateChange: choice('패키지 상품의 배송일을 바꾸면 패키지에 포함된 모든 제품의 배송일이 함께 변경돼요.', [
+          ['확인', 'requestedDeliveryDate'], ['뒤로', '$deliveryOrder']
         ]),
         S04: field('새 배송 주소를 입력해 주세요.', [
           { label: '배송 주소', placeholder: '도로명 또는 지번과 상세주소', sample: '서울 영등포구 문래동' }
-        ], [['주소 확인', '$checkDeliveryAddress'], ['나가기', 'S03']], { lookupOnSubmit: true }),
+        ], [['주소 확인', '$checkDeliveryAddress'], ['나가기', '$deliveryOrder']], { lookupOnSubmit: true }),
         deliveryAddressCheck: { resolve: { default: '$deliveryAddressSchedule', rules: [
           { ...unsupportedAddress, fields: ['배송 주소'], target: 'S09' }
         ] } },
         deliveryAddressConfirm: choice('입력한 주소로 배송지를 변경할까요?', [
-          ['배송주소 변경 요청', '$commitDeliveryChange'], ['주소 다시 입력', 'S04'], ['나가기', 'S03']
+          ['배송주소 변경 요청', '$commitDeliveryChange'], ['주소 다시 입력', 'S04'], ['나가기', '$deliveryOrder']
         ], [item('새 배송주소', '[확인할 새 주소]')]),
         requestedDeliveryDate: field('희망 배송일을 입력해 주세요. 가까운 배송 가능일을 확인할게요.', [
           { label: '희망 배송일', placeholder: 'YYYY-MM-DD', type: 'date', sample: '2026-12-02' },
@@ -1098,7 +1107,45 @@
       item('비데 · BID-1000 · 서울 영등포구 문래동', '현재 구독료 월 16,900원 → 원복 구독료 월 19,900원')
     ] }
   ];
-  for (const { from, id, result, product, total, contract, penalty, effects } of packages) {
+  const exampleProduct = '초소형 라이트 정수기';
+  const coreRate = item('코어 공기청정기 · ACL130Z0SABR · 서울 종로구 관철동', '현재 구독료 월 29,900원 → 원복 구독료 월 34,900원');
+  const iceRate = item('올인원 직수 얼음정수기 · WPU220PRE · 경기 고양시 일산동', '현재 구독료 월 38,900원 → 원복 구독료 월 44,900원');
+  contracts.S02.singleContractByCase = {};
+  contracts.S04.singleContractByCase = {};
+  for (const [key, group, effects] of [
+    ['packageTriple', '패키지', [coreRate, iceRate]],
+    ['crossPair', '크로스 패키지', [coreRate]]
+  ]) {
+    const itemSummary = item(exampleProduct, `계약번호 CT26•••526 · ${group} 할인`);
+    const title = `${exampleProduct} 선택`;
+    const scope = `${key}Estimate`;
+    const purpose = `${key}Purpose`;
+    const individual = `${key}Notice`;
+    contracts.S02.singleContractByCase[key] = { action: [title, purpose], item: itemSummary };
+    contracts.S04.singleContractByCase[key] = { action: [title, scope], item: itemSummary };
+    contracts[purpose] = {
+      kind: 'choice', message: '어떤 계약 정보를 확인할까요?',
+      actions: [['계약기간 조회', 'sampleContractPeriodUnavailable'], ['위약금 조회', scope]]
+    };
+    contracts[scope] = {
+      kind: 'choice', message: `이 계약은 ${group} 상품이에요. 위약금을 확인할 범위를 선택해 주세요.`,
+      actions: [[`${group} 묶음 조회`, `${key}Date`], ['선택한 계약만 조회', individual]]
+    };
+    contracts[individual] = {
+      kind: 'exception', message: '한 상품만 해약하면 함께 묶인 다른 제품의 구독료가 달라질 수 있어요.',
+      actions: [['기준일 선택', `${key}SingleDate`], ['뒤로', scope]]
+    };
+    packages.push(
+      { from: scope, id: `${key}Date`, result: `${key}Result`, product: `${group} 묶음`, total: '249,000원', demo: true },
+      { from: individual, id: `${key}SingleDate`, result: `${key}SingleResult`, product: exampleProduct,
+        contract: 'CT26•••526', penalty: '129,000원', total: '149,000원', effects, demo: true }
+    );
+  }
+  contracts.sampleContractPeriodUnavailable = {
+    kind: 'handoff', message: '선택하신 계약의 계약기간을 확인하지 못했어요. 상담사에게 확인해 주세요.',
+    actions: [['상담사 연결', '$handoff'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']]
+  };
+  for (const { from, id, result, product, total, contract, penalty, effects, demo } of packages) {
     contracts[from].actions[0][1] = id;
     contracts[id] = {
       kind: 'input', lookupOnSubmit: true,
@@ -1106,7 +1153,8 @@
       fields: contracts.S05.fields, actions: [['위약금 조회', result], ['뒤로', from]]
     };
     contracts[result] = {
-      kind: 'result', message: contract ? '선택하신 계약의 위약금과 상세 해약금이에요. 함께 할인받던 다른 제품은 구독료가 조정돼요.' : `선택하신 ${product}의 합산 해약금이에요.`,
+      kind: 'result', ...(demo && { demo }),
+      message: contract ? '선택하신 계약의 위약금과 상세 해약금이에요. 함께 할인받던 다른 제품은 구독료가 조정돼요.' : `선택하신 ${product}의 합산 해약금이에요.`,
       items: contract
         ? [item('계약번호', contract), item('제품명', product), item('해약 예정일', '11월 30일'), item('위약금', penalty), item('해약금', total), ...effects]
         : [item('해약 예정일', '11월 30일'), item('총 해약금', total)],
@@ -1125,16 +1173,18 @@
       message: '납부 방법을 선택해 주세요. 이 개인사업자 계약은 실시간 계좌이체 또는 가상계좌를 이용할 때 현금영수증을 신청할 수 있어요.',
       actions: [['카드', '$issuerPicker'], ['실시간 계좌이체', 'receiptTransfer'], ['가상계좌', 'receiptVirtual'], ['뒤로', '$paymentOptions']]
     };
-    const receiptChoice = (yes, no) => [['현금영수증 신청', yes], ['신청 안 함', no], ['뒤로', 'receiptPaymentMethods']];
-    screens.receiptTransfer = { kind: 'choice', message: '실시간 계좌이체 납부에 현금영수증을 발행할까요?', actions: receiptChoice('receiptTransferSummary', transfer) };
-    screens.receiptVirtual = { kind: 'choice', message: '가상계좌 납부에 현금영수증을 발행할까요?', actions: receiptChoice('receiptVirtualSummary', 'S06') };
-    screens.receiptTransferSummary = {
-      kind: 'result', message: '계약자 명의로 현금영수증을 신청할 수 있어요. 계좌 정보를 입력해 계속 진행해 주세요.',
-      actions: [['실시간 계좌이체 진행', transfer], ['뒤로', 'receiptTransfer']]
-    };
-    screens.receiptVirtualSummary = {
-      kind: 'result', message: '계약자 명의로 현금영수증을 신청할 수 있어요. 가상계좌 발급 단계를 계속 진행해 주세요.',
-      actions: [['가상계좌 발급 안내', 'S06'], ['뒤로', 'receiptVirtual']]
+    const receiptChoice = (method, next, back = 'receiptPaymentMethods') => ({
+      kind: 'choice', message: `[납부 금액] ${method} 납부에 현금영수증을 신청할까요?`,
+      actions: [['현금영수증 신청', next], ['신청 안 함', next], ['뒤로', back]]
+    });
+    screens.receiptTransfer = receiptChoice('실시간 계좌이체', transfer);
+    screens.receiptVirtual = receiptChoice('가상계좌', 'S06');
+    if (no === 5) screens.otherPayerReceiptVirtual = receiptChoice('가상계좌', 'S06', 'otherPayer');
+    screens.paymentTransactionFailed = {
+      kind: 'exception', demo: true,
+      message: '납부 요청을 처리하지 못했어요. 이 요청으로 결제된 금액은 없어요.',
+      items: [item('처리 상태', '납부 실패'), item('요청 금액', '[납부 금액]')],
+      actions: [['다른 계약 보기', no === 4 ? 'chargeContract' : 'arrearsContract'], ['추가 문의', '$menu']]
     };
   }
 })();

@@ -1003,6 +1003,73 @@ a.choice-card { color: inherit; text-decoration: none; }
   line-height: 1.45;
 }
 .input-readonly strong { color: var(--ink); }
+.sms-applicant-card {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 460px);
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.sms-applicant-header, .sms-applicant-types, .sms-applicant-verified, .sms-applicant-stats,
+.sms-applicant-destination, .sms-applicant-time { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.sms-applicant-header h3 { margin: 0; font-size: 16px; }
+.sms-applicant-header .icon { width: 18px; height: 18px; color: var(--selection); }
+.sms-applicant-label { font-weight: 700; }
+.sms-applicant-type {
+  flex: 1 1 110px;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--white);
+  font-weight: 700;
+}
+.sms-applicant-type[aria-pressed="true"] {
+  border-color: var(--selection);
+  background: var(--user-bubble);
+  color: var(--accent-pressed);
+}
+.sms-applicant-fields {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sms-applicant-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.sms-applicant-field[aria-current="step"] { background: var(--soft); font-weight: 700; }
+.sms-applicant-field-status, .sms-applicant-scope { color: var(--quiet); font-size: 12px; }
+.sms-applicant-consent {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 9px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.sms-applicant-consent input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent-pressed); }
+.sms-applicant-required { margin-inline-start: 6px; color: var(--danger); font-size: 11px; font-weight: 700; }
+.sms-applicant-scope { display: block; }
+.sms-applicant-verified { color: var(--quiet); font-size: 12px; }
+.sms-applicant-verified strong { color: var(--ink); }
+.sms-applicant-verified .icon { width: 14px; height: 14px; color: var(--selection); }
+.sms-applicant-destination { justify-content: space-between; }
+.sms-applicant-stats { justify-content: space-between; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.sms-applicant-time strong { color: var(--ink); }
+.sms-applicant-time.is-expired strong, .sms-applicant-error { color: var(--danger); }
+.sms-applicant-error, .sms-applicant-card .input-tools { margin: 0; }
 .action:disabled { border-color: var(--line); background: var(--soft); color: var(--muted); cursor: default; }
 
 .chat-status {
@@ -13398,7 +13465,7 @@ window.SKIX_PARTNER_CARDS = [
           paymentAmount: 24900, registeredPayment: 'account'
         },
         highArrearsPayment: { ...choice('계약의 지난 미납요금 전체를 납부해요. ' + invoiceWarning, choosePayment('otherPayer', 'receiptPaymentMethods'), [item('납부 금액', '[납부 금액]')]), paymentAmount: 59700 },
-        otherPayer: choice('등록된 결제수단은 다른 분 명의예요. 가상계좌로 입금하거나 상담사를 통해 납부 방법을 확인해 주세요.', [['가상계좌', 'receiptVirtual'], ['상담사 연결', '$handoff']]),
+        otherPayer: choice('등록된 결제수단은 다른 분 명의예요. 가상계좌로 입금하거나 상담사를 통해 납부 방법을 확인해 주세요.', [['가상계좌', 'otherPayerReceiptVirtual'], ['상담사 연결', '$handoff']]),
         naverArrearsDetails: {
           ...result('선택하신 네이버 구독 계약의 지난달까지 미납 내역이에요.', [
             ['미납금 납부', 'naverPayment'], ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract']
@@ -13474,11 +13541,12 @@ window.SKIX_PARTNER_CARDS = [
   const field = (message, fields, actions, extra = {}) => ({ kind: 'input', message, fields, actions, ...extra });
   const handoff = (message, actions = [['상담사 연결', '$handoff'], ['다른 문의', '$menu']]) =>
     ({ ...choice(message, actions), kind: 'handoff' });
-  const noMatch = (target) => notice('일치하는 고객 정보가 없어 이 접수 내역을 확인할 수 없어요.', [
-    ['다시 확인하기', target], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
+  const noMatch = () => notice('일치하는 고객 정보가 없어 서비스 접수 내역을 확인할 수 없어요.', [
+    ['다시 확인하기', '$retryVisitApplicant'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
   ]);
   const unsupportedAddress = { fields: ['주소'], match: '^해외(?:\\s*(?:배송|주소))?$' };
   const close = [['다른 문의', '$menu'], ['상담 종료', '$finish']];
+  const closeVisit = [['추가 문의', '$menu'], ['상담 종료', '$finish']];
   const unrestrictedService = [['다른 분리·재설치 접수', '@8'], ['고장 상담', '@11'], ['추가 문의', '$menu']];
   const moveDate = (label, sample) => ({ label, placeholder: '방문 날짜 선택', type: 'date', sample });
   const visitPhone = { label: '서비스 당일 연락받으실 휴대폰 번호', placeholder: '휴대폰 번호', type: 'tel', sample: '010-0000-1234' };
@@ -13940,7 +14008,8 @@ window.SKIX_PARTNER_CARDS = [
         ] } },
         S03: { message: '선택하신 AS 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
         S04: { message: '선택하신 분리·재설치 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
-        S06: { addActions: [['AS 방문 접수', '@12'], ['다른 문의', '$menu']] },
+        S05: noMatch(),
+        S06: { message: '예정된 방문 서비스를 찾을 수 없어요.', actions: [['AS 방문 접수', '@12'], ...closeVisit] },
       }
     },
     14: {
@@ -13966,7 +14035,7 @@ window.SKIX_PARTNER_CARDS = [
         S05: field('서비스 당일에 연락받으실 전화번호를 입력해 주세요.', [
           { label: '연락요청번호', placeholder: '휴대폰 번호 또는 지역번호 포함', type: 'tel', sample: '010-0000-1234' }
         ], [['변경 요청', '$commitVisitChange'], ['뒤로', 'S02']], { secure: true }),
-        S09: { addActions: [['AS 방문 접수', '@12'], ['다른 문의', '$menu']] },
+        S09: { message: '예정된 방문 서비스를 찾을 수 없어요.', actions: [['AS 방문 접수', '@12'], ...closeVisit] },
         S10: { actions: [['접수취소', '@15'], ['접수내용 변경', '$visitChange'], ['접수 내역 확인', '@13'], ...close] },
         moveDateForChange: field('이사와 관련된 방문이면 이사 예정일을 입력해 주세요.', [
           { label: '이사 예정일', placeholder: 'YYYY-MM-DD', type: 'date', sample: '2026-11-30', required: false }
@@ -13974,7 +14043,7 @@ window.SKIX_PARTNER_CARDS = [
         editSymptomPicker: choice('변경할 접수 증상의 분류를 선택해 주세요.', []),
         customSymptom: field('변경할 증상을 입력해 주세요.', ['symptom'], [['증상 확인', '$symptom'], ['뒤로', '$symptom']], { lookupOnSubmit: true }),
         editSymptomConfirm: choice('선택한 증상으로 변경할까요?', [['변경 요청', '$commitVisitChange'], ['다시 선택', '$symptom']]),
-        missingCustomer: noMatch('phoneInput')
+        missingCustomer: noMatch()
       }
     },
     15: {
@@ -13992,9 +14061,12 @@ window.SKIX_PARTNER_CARDS = [
           ['기타', '$selectCancellationReason'], ['나가기', '$menu'], ['취소 요청', '$commitVisitCancellation']
         ] },
         S04: { resolve: { default: 'S03' } },
-        S05: { addActions: [['접수 내역 확인', '@13'], ['상담 종료', '$finish']] },
-        S06: { message: '취소할 서비스 접수 내역을 찾지 못했어요. 서비스를 받으실 분의 휴대폰 번호를 확인해 주세요. 서비스 접수 안내 알림톡이 있다면 거기서도 취소할 수 있어요.' },
-        missingCustomer: noMatch('S01')
+        S05: { actions: [...closeVisit, ['접수 내역 확인', '@13']] },
+        S06: {
+          message: '취소할 서비스 접수 내역을 찾지 못했어요. 서비스를 받으실 분의 휴대폰 번호를 확인해 주세요. 서비스 접수 안내 알림톡이 있다면 거기서도 취소할 수 있어요.',
+          actions: [['다시 확인하기', '$retryVisitApplicant'], ...closeVisit]
+        },
+        missingCustomer: noMatch()
       }
     },
     16: {
@@ -14012,8 +14084,9 @@ window.SKIX_PARTNER_CARDS = [
         ] } },
         S03: {
           message: '제품 배송 정보를 확인해 드릴게요.',
-          actions: [['계속하기', 'S07']]
+          actions: [['추가 문의', 'S07']]
         },
+        S04: { actions: [['추가 문의', 'S07']] },
         pending5: { ...handoff('배송 주문을 확인하려면 상담사에게 문의해 주세요.'), condition: '배송 주문 상담 확인' }
       }
     },
@@ -14037,17 +14110,20 @@ window.SKIX_PARTNER_CARDS = [
           message: '선택하신 주문의 배송 정보예요. 어떤 정보를 바꾸거나 전달할까요?',
           actions: [['배송주소 수정', '$deliveryEditAddress'], ['배송일정 수정', '$deliveryEditDate'], ['설치마스터 전달 요청', 'S06']]
         },
-        packageChange: choice('패키지 주문은 구성 제품 전체의 배송주소 또는 배송일이 함께 변경돼요.', [
-          ['확인', '$confirmPackageChange'], ['뒤로', 'S03']
+        packageAddressChange: choice('패키지 상품의 배송주소를 바꾸면 패키지에 포함된 모든 제품의 배송주소가 함께 변경돼요.', [
+          ['확인', 'S04'], ['뒤로', '$deliveryOrder']
+        ]),
+        packageDateChange: choice('패키지 상품의 배송일을 바꾸면 패키지에 포함된 모든 제품의 배송일이 함께 변경돼요.', [
+          ['확인', 'requestedDeliveryDate'], ['뒤로', '$deliveryOrder']
         ]),
         S04: field('새 배송 주소를 입력해 주세요.', [
           { label: '배송 주소', placeholder: '도로명 또는 지번과 상세주소', sample: '서울 영등포구 문래동' }
-        ], [['주소 확인', '$checkDeliveryAddress'], ['나가기', 'S03']], { lookupOnSubmit: true }),
+        ], [['주소 확인', '$checkDeliveryAddress'], ['나가기', '$deliveryOrder']], { lookupOnSubmit: true }),
         deliveryAddressCheck: { resolve: { default: '$deliveryAddressSchedule', rules: [
           { ...unsupportedAddress, fields: ['배송 주소'], target: 'S09' }
         ] } },
         deliveryAddressConfirm: choice('입력한 주소로 배송지를 변경할까요?', [
-          ['배송주소 변경 요청', '$commitDeliveryChange'], ['주소 다시 입력', 'S04'], ['나가기', 'S03']
+          ['배송주소 변경 요청', '$commitDeliveryChange'], ['주소 다시 입력', 'S04'], ['나가기', '$deliveryOrder']
         ], [item('새 배송주소', '[확인할 새 주소]')]),
         requestedDeliveryDate: field('희망 배송일을 입력해 주세요. 가까운 배송 가능일을 확인할게요.', [
           { label: '희망 배송일', placeholder: 'YYYY-MM-DD', type: 'date', sample: '2026-12-02' },
@@ -14154,7 +14230,45 @@ window.SKIX_PARTNER_CARDS = [
       item('비데 · BID-1000 · 서울 영등포구 문래동', '현재 구독료 월 16,900원 → 원복 구독료 월 19,900원')
     ] }
   ];
-  for (const { from, id, result, product, total, contract, penalty, effects } of packages) {
+  const exampleProduct = '초소형 라이트 정수기';
+  const coreRate = item('코어 공기청정기 · ACL130Z0SABR · 서울 종로구 관철동', '현재 구독료 월 29,900원 → 원복 구독료 월 34,900원');
+  const iceRate = item('올인원 직수 얼음정수기 · WPU220PRE · 경기 고양시 일산동', '현재 구독료 월 38,900원 → 원복 구독료 월 44,900원');
+  contracts.S02.singleContractByCase = {};
+  contracts.S04.singleContractByCase = {};
+  for (const [key, group, effects] of [
+    ['packageTriple', '패키지', [coreRate, iceRate]],
+    ['crossPair', '크로스 패키지', [coreRate]]
+  ]) {
+    const itemSummary = item(exampleProduct, `계약번호 CT26•••526 · ${group} 할인`);
+    const title = `${exampleProduct} 선택`;
+    const scope = `${key}Estimate`;
+    const purpose = `${key}Purpose`;
+    const individual = `${key}Notice`;
+    contracts.S02.singleContractByCase[key] = { action: [title, purpose], item: itemSummary };
+    contracts.S04.singleContractByCase[key] = { action: [title, scope], item: itemSummary };
+    contracts[purpose] = {
+      kind: 'choice', message: '어떤 계약 정보를 확인할까요?',
+      actions: [['계약기간 조회', 'sampleContractPeriodUnavailable'], ['위약금 조회', scope]]
+    };
+    contracts[scope] = {
+      kind: 'choice', message: `이 계약은 ${group} 상품이에요. 위약금을 확인할 범위를 선택해 주세요.`,
+      actions: [[`${group} 묶음 조회`, `${key}Date`], ['선택한 계약만 조회', individual]]
+    };
+    contracts[individual] = {
+      kind: 'exception', message: '한 상품만 해약하면 함께 묶인 다른 제품의 구독료가 달라질 수 있어요.',
+      actions: [['기준일 선택', `${key}SingleDate`], ['뒤로', scope]]
+    };
+    packages.push(
+      { from: scope, id: `${key}Date`, result: `${key}Result`, product: `${group} 묶음`, total: '249,000원', demo: true },
+      { from: individual, id: `${key}SingleDate`, result: `${key}SingleResult`, product: exampleProduct,
+        contract: 'CT26•••526', penalty: '129,000원', total: '149,000원', effects, demo: true }
+    );
+  }
+  contracts.sampleContractPeriodUnavailable = {
+    kind: 'handoff', message: '선택하신 계약의 계약기간을 확인하지 못했어요. 상담사에게 확인해 주세요.',
+    actions: [['상담사 연결', '$handoff'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']]
+  };
+  for (const { from, id, result, product, total, contract, penalty, effects, demo } of packages) {
     contracts[from].actions[0][1] = id;
     contracts[id] = {
       kind: 'input', lookupOnSubmit: true,
@@ -14162,7 +14276,8 @@ window.SKIX_PARTNER_CARDS = [
       fields: contracts.S05.fields, actions: [['위약금 조회', result], ['뒤로', from]]
     };
     contracts[result] = {
-      kind: 'result', message: contract ? '선택하신 계약의 위약금과 상세 해약금이에요. 함께 할인받던 다른 제품은 구독료가 조정돼요.' : `선택하신 ${product}의 합산 해약금이에요.`,
+      kind: 'result', ...(demo && { demo }),
+      message: contract ? '선택하신 계약의 위약금과 상세 해약금이에요. 함께 할인받던 다른 제품은 구독료가 조정돼요.' : `선택하신 ${product}의 합산 해약금이에요.`,
       items: contract
         ? [item('계약번호', contract), item('제품명', product), item('해약 예정일', '11월 30일'), item('위약금', penalty), item('해약금', total), ...effects]
         : [item('해약 예정일', '11월 30일'), item('총 해약금', total)],
@@ -14181,16 +14296,18 @@ window.SKIX_PARTNER_CARDS = [
       message: '납부 방법을 선택해 주세요. 이 개인사업자 계약은 실시간 계좌이체 또는 가상계좌를 이용할 때 현금영수증을 신청할 수 있어요.',
       actions: [['카드', '$issuerPicker'], ['실시간 계좌이체', 'receiptTransfer'], ['가상계좌', 'receiptVirtual'], ['뒤로', '$paymentOptions']]
     };
-    const receiptChoice = (yes, no) => [['현금영수증 신청', yes], ['신청 안 함', no], ['뒤로', 'receiptPaymentMethods']];
-    screens.receiptTransfer = { kind: 'choice', message: '실시간 계좌이체 납부에 현금영수증을 발행할까요?', actions: receiptChoice('receiptTransferSummary', transfer) };
-    screens.receiptVirtual = { kind: 'choice', message: '가상계좌 납부에 현금영수증을 발행할까요?', actions: receiptChoice('receiptVirtualSummary', 'S06') };
-    screens.receiptTransferSummary = {
-      kind: 'result', message: '계약자 명의로 현금영수증을 신청할 수 있어요. 계좌 정보를 입력해 계속 진행해 주세요.',
-      actions: [['실시간 계좌이체 진행', transfer], ['뒤로', 'receiptTransfer']]
-    };
-    screens.receiptVirtualSummary = {
-      kind: 'result', message: '계약자 명의로 현금영수증을 신청할 수 있어요. 가상계좌 발급 단계를 계속 진행해 주세요.',
-      actions: [['가상계좌 발급 안내', 'S06'], ['뒤로', 'receiptVirtual']]
+    const receiptChoice = (method, next, back = 'receiptPaymentMethods') => ({
+      kind: 'choice', message: `[납부 금액] ${method} 납부에 현금영수증을 신청할까요?`,
+      actions: [['현금영수증 신청', next], ['신청 안 함', next], ['뒤로', back]]
+    });
+    screens.receiptTransfer = receiptChoice('실시간 계좌이체', transfer);
+    screens.receiptVirtual = receiptChoice('가상계좌', 'S06');
+    if (no === 5) screens.otherPayerReceiptVirtual = receiptChoice('가상계좌', 'S06', 'otherPayer');
+    screens.paymentTransactionFailed = {
+      kind: 'exception', demo: true,
+      message: '납부 요청을 처리하지 못했어요. 이 요청으로 결제된 금액은 없어요.',
+      items: [item('처리 상태', '납부 실패'), item('요청 금액', '[납부 금액]')],
+      actions: [['다른 계약 보기', no === 4 ? 'chargeContract' : 'arrearsContract'], ['추가 문의', '$menu']]
     };
   }
 })();
@@ -15975,6 +16092,7 @@ window.SKIX_PARTNER_CARDS = [
   const auditFlows = window.SKIX_FLOW_OVERLAYS ?? {};
   const billingContractScreens = { 1: 'S02', 2: 'S02', 3: 'changeContract', 4: 'chargeContract', 5: 'arrearsContract', 7: 'S04' };
   const demoBillingContractCounts = { '01000000012': 1, '01000000013': 5, '01000000014': 6 };
+  const demoPenaltyCases = { '01000000022': 'packageTriple', '01000000023': 'crossPair' };
   const demoPaymentEditCases = {
     '01000000015': 'lookupFailure', '01000000016': 'cardSaveFailure', '01000000017': 'cmsSaveFailure',
     '01000000018': 'authFailure', '01000000019': 'naverArrears', '01000000020': 'paidBundle'
@@ -15982,11 +16100,13 @@ window.SKIX_PARTNER_CARDS = [
   const otpAttemptLimit = 5;
   const passRetryLimit = 5;
   const declinedDemoPassInput = { phone: '01000000018', card: '0000000000000018', account: '000000000018' };
+  const declinedDemoChargeInput = { card: '0000000000000021', account: '000000000021' };
   const monthlyPaymentIntent = /(?:당월|이번\s*달).*(?:납부|결제).*(?:결과|확인|했|됐)/u;
   const penaltyIntent = /위약금|해약비|(?:해약|해지).*(?:얼마|비용)/u;
   const otpValidityMs = 180_000;
   const phoneConsent = '휴대폰 확인을 위해 이름과 휴대폰 번호를 이용해요. 개인정보 수집 및 이용에 동의하시겠어요?';
   const businessRegistration = { label: '사업자등록번호', placeholder: '사업자등록번호 10자리', type: 'password', sample: '000-00-00000' };
+  const smsAttemptLimit = (no) => [16, 17].includes(no) ? 3 : otpAttemptLimit;
   const partnerBenefitsUrl = 'https://www.skmagic.com/event/cardbenefit';
   const sampleIssuers = [
     { title: '신한카드', detail: '신용카드', kind: 'issuer', last4: '1234' },
@@ -16326,7 +16446,8 @@ window.SKIX_PARTNER_CARDS = [
     editSymptomPicker: '접수 증상', customSymptom: '접수 증상', editSymptomConfirm: '접수 증상'
   };
   const deliveryEditFields = {
-    packageChange: ['배송지', '배송일자'], S04: ['배송지'], deliveryAddressConfirm: ['배송지'],
+    packageAddressChange: ['배송지', '배송일자'], packageDateChange: ['배송지', '배송일자'],
+    S04: ['배송지'], deliveryAddressConfirm: ['배송지'],
     requestedDeliveryDate: ['배송일자'], S05: ['배송일자'], S06: ['배송일자'], noDeliveryDates: ['배송일자']
   };
 
@@ -16550,6 +16671,7 @@ window.SKIX_PARTNER_CARDS = [
 
     getState() {
       const actions = this.actionList();
+      const smsApplicant = this.smsApplicantState(actions);
       // Address search is an intermediate helper. It remains available during input.
       const submissions = this.fields.some((field) => !field.readonly)
         ? actions.filter((action) => action.requiresFields && action.target !== '$address') : [];
@@ -16571,18 +16693,42 @@ window.SKIX_PARTNER_CARDS = [
         actions: actions.map(({ target, ...action }) => action),
         inputSubmitActionId,
         fields: this.fields.map((field) => ({ ...field })),
+        smsApplicant,
         verification: this.context.otpCode && this.#pendingIdentity?.code === this.context.otpCode
           && this.fields.some((field) => field.label === '인증번호')
           ? { kind: 'sms', code: this.context.otpCode } : null,
         placeholder: this.screen?.placeholder || defaultPlaceholder,
         secure: Boolean(this.screen?.secure || this.screen?.id === '$auth' || this.fields.some((field) => field.type === 'password')),
-        inputDisabled: Boolean(this.fields.length || ['internal-only', 'closed'].includes(this.screen?.kind) || this.screen?.id === '$auth'),
+        inputDisabled: Boolean(this.fields.length || ['internal-only', 'closed'].includes(this.screen?.kind)
+          || this.screen?.id === '$auth' || smsApplicant?.stage === 'consent'),
         canBack: this.history.length > 0,
         detail: this.screen?.condition || '',
         demoCases: this.scenario?.screens.filter((screen) => screen.id !== this.screen?.id).map((screen) => ({
           id: screen.id, label: screen.condition, kind: screen.kind
         })) ?? []
       };
+    }
+
+    smsApplicantState(actions) {
+      if (this.scenario?.phase !== '1차') return null;
+      const id = this.screen?.id;
+      const type = this.context.smsApplicantType ?? null;
+      if (['$nativeSmsConsent', '$auditSmsConsent'].includes(id)) return { stage: 'consent', type: null };
+      if (id === '$phoneConsentDeclined') return { stage: 'declined', type: null };
+      if (['$phoneConfirmationFailed', 'deliveryPhoneFailed'].includes(id)) return { stage: 'failed', type };
+      if (actions.some(({ target }) => target === '$sendOtp' || target === '$auditSendOtp')) {
+        return { stage: 'intake', type };
+      }
+      if (actions.some(({ target }) => target === '$verifyOtp' || target === '$auditVerifyOtp')) {
+        const phone = this.#pendingIdentity?.phone;
+        return {
+          stage: 'code', type,
+          maskedPhone: phone ? maskNumber(phone) : null,
+          expiresAt: this.context.otpExpiresAt ?? null,
+          attemptsRemaining: smsAttemptLimit(this.scenario.no) - (this.context.otpTries ?? 0)
+        };
+      }
+      return null;
     }
 
     find(query) {
@@ -16633,7 +16779,7 @@ window.SKIX_PARTNER_CARDS = [
         || ([13, 14].includes(previousNo) && [14, 15].includes(scenario.no) && previous.serviceVisit) || visitCallbackLink);
       const billingEntry = billingLookupTarget(scenario.no);
       const singleContract = this.demoBillingContractCount(scenario.no) === 1
-        ? auditFlows[scenario.no].screens[billingContractScreens[scenario.no]].singleContract : null;
+        ? this.billingSingleContract(scenario.no, auditFlows[scenario.no].screens[billingContractScreens[scenario.no]]) : null;
       const reuseBilling = !echo && previous.billingVerified && billingEntry
         && (this.demoBillingContractCount(previousNo) !== 1 || singleContract)
         && (!this.demoPaymentEditCase() || scenario.no === 3);
@@ -16770,7 +16916,7 @@ window.SKIX_PARTNER_CARDS = [
           return;
         }
         if (count === 1) {
-          const { action, item } = screen.singleContract;
+          const { action, item } = this.billingSingleContract(this.scenario.no, screen);
           screen.explicitActions = [action];
           screen.items = [item];
         }
@@ -16834,7 +16980,8 @@ window.SKIX_PARTNER_CARDS = [
         this.context.paymentAmount = screen.paymentAmount;
         this.context.paymentOptions = screen.id;
         this.context.registeredPayment = screen.registeredPayment === 'account' ? savedAccount : savedCard;
-        this.context.paymentReceiptRequested = false;
+        this.context.paymentReceiptRequested = undefined;
+        this.context.payment = undefined;
       }
       if (this.context.transferPaymentReturn && ['S07', 'installmentResult'].includes(screen.id)) {
         const amount = this.context.paymentAmount;
@@ -17067,7 +17214,7 @@ window.SKIX_PARTNER_CARDS = [
       if (no === 7 && screen.id === 'selectedPenaltyUnavailable' && this.context.product) {
         message.items = [{ title: '선택한 계약', detail: this.context.product }];
       }
-      if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(screen.id)) {
+      if ([4, 5].includes(no) && ['S07', 'installmentResult', 'paymentTransactionFailed'].includes(screen.id)) {
         if (this.context.product) message.items = [{ title: '납부 대상', detail: this.context.product }, ...items];
         if (this.context.payment) {
           const { account, bank, masked, title, registered } = this.context.payment;
@@ -17084,8 +17231,14 @@ window.SKIX_PARTNER_CARDS = [
           { title: '납부 상태', detail: '입금 대기' }
         ];
       }
-      if ([4, 5].includes(no) && ['S07', 'S07V', 'S08'].includes(screen.id) && this.context.paymentReceiptRequested) {
-        message.items.push({ title: '현금영수증', detail: '계약자 명의로 발행 신청' });
+      if ([4, 5].includes(no) && typeof this.context.paymentReceiptRequested === 'boolean') {
+        const requested = this.context.paymentReceiptRequested;
+        if (screen.id === 'S06' || screen.id === (no === 4 ? 'S05' : 'S05T')) {
+          const receipt = requested ? '계약자 명의로 현금영수증을 신청해요.' : '현금영수증을 신청하지 않았어요.';
+          message.text = `${receipt} ${message.text}`;
+        } else if (['S07', 'S07V', 'S08'].includes(screen.id)) {
+          message.items.push({ title: '현금영수증', detail: requested ? '계약자 명의로 발행 신청' : '발행 신청 안 함' });
+        }
       }
       if (no === 45 && ['prepaidCardConfirm', 'prepaidTransferSign', 'prepaidPaid', 'prepaidVirtualIssued',
         'prepaidVirtualSent', 's7', 'prepaidReceiptSent'].includes(screen.id)) {
@@ -17458,23 +17611,27 @@ window.SKIX_PARTNER_CARDS = [
     }
 
     deliveryOrderKeys() {
-      return this.context.deliveryProfile === 'multiple' ? Object.keys(deliveryOrders) : ['water'];
+      if (this.context.deliveryProfile === 'multiple') return Object.keys(deliveryOrders);
+      return [this.context.deliveryType === 'package' ? 'package' : 'water'];
     }
 
-    deliveryOrderType(key = this.context.deliveryOrderKey ?? 'water') {
+    deliveryOrderType(key = this.context.deliveryOrderKey ?? this.deliveryOrderKeys()[0]) {
       return this.context.deliveryProfile === 'multiple' ? deliveryOrders[key].type : this.context.deliveryType;
     }
 
-    deliveryItems({ address, date, key = this.context.deliveryOrderKey ?? 'water' } = {}) {
+    deliveryItems({ address, date, key = this.context.deliveryOrderKey ?? this.deliveryOrderKeys()[0] } = {}) {
       const order = deliveryOrders[key];
       const type = this.deliveryOrderType(key);
+      const previous = this.context.deliveryOrderEdits?.[key];
+      const currentAddress = address || previous?.address;
+      const currentDate = date || previous?.date || offsetDate(estimateDateRange().today, order.days);
       return [
         { title: '수령인', detail: '김○○' },
         { title: '수령인 연락처', detail: this.context.maskedPhone || maskNumber(demoPhone) },
-        { title: '배송지', detail: address ? customerAddressDistrict(address) : demoAddress },
-        { title: '배송일자', detail: dateLabel(date || offsetDate(estimateDateRange().today, order.days)) },
+        { title: '배송지', detail: currentAddress ? customerAddressDistrict(currentAddress) : demoAddress },
+        { title: '배송일자', detail: dateLabel(currentDate) },
         { title: '주문번호', detail: order.id },
-        { title: '제품명', detail: order.components || (type === 'package' ? '직수 정수기 · 공기청정기' : order.product) },
+        { title: '제품명', detail: order.components || order.product },
         { title: '주문상태', detail: { created: '납품생성', dispatched: '출고' }[type] || '납품대기' },
         { title: '판매유형', detail: type === 'subscription' ? '구독' : '일시불' }
       ];
@@ -17515,10 +17672,8 @@ window.SKIX_PARTNER_CARDS = [
           message.items = [...select(original, ['주문번호', '제품명']),
             ...select(original, fields).map(({ title, detail }) => ({ title: `현재 ${title}`, detail })), ...newAddress, ...message.items];
         } else if (id === 'S07' && this.context.deliveryChange) {
-          const { address, date } = this.context.deliveryChange;
-          const changed = [address && '배송지', date && '배송일자'];
           message.items = [...message.items,
-            ...select(original, changed).map(({ title, detail }) => ({ title: `변경 전 ${title}`, detail }))];
+            ...this.context.deliveryChange.before.map(({ title, detail }) => ({ title: `변경 전 ${title}`, detail }))];
         } else if (id === 'S08' && this.context.deliveryNote) {
           message.items = [...select(original, ['주문번호', '제품명', '배송일자']), ...message.items];
         }
@@ -17591,6 +17746,14 @@ window.SKIX_PARTNER_CARDS = [
 
     deliveryOrderEntry() {
       return { subscription: 'subscriptionOrder', dispatched: 'createdOrder' }[this.deliveryOrderType()] || 'S03';
+    }
+
+    resetDeliveryDraft() {
+      this.context.modifiedAddress = undefined;
+      this.context.dateIso = undefined;
+      this.context.date = undefined;
+      this.context.deliveryDate = undefined;
+      this.context.deliveryDateRequest = undefined;
     }
 
     recordDeliveryEvent(event) {
@@ -18194,8 +18357,8 @@ window.SKIX_PARTNER_CARDS = [
       if ([4, 5].includes(no) && screen === 'eligibleInstallments' && /일시불|개월 할부/.test(label)) {
         this.context.installmentPeriod = label;
       }
-      if ([4, 5].includes(no) && ['receiptTransfer', 'receiptVirtual'].includes(screen)) {
-        this.context.paymentReceiptRequested = label === '현금영수증 신청';
+      if ([4, 5].includes(no) && ['receiptTransfer', 'receiptVirtual', 'otherPayerReceiptVirtual'].includes(screen)) {
+        this.context.paymentReceiptRequested = label === '뒤로' ? undefined : label === '현금영수증 신청';
       }
       if ([8, 9].includes(no)) {
         const product = values['제품명 또는 모델명'];
@@ -18207,15 +18370,21 @@ window.SKIX_PARTNER_CARDS = [
         if (['valveOption', 'pairValveOption'].includes(screen)) this.context.moveValve = label === '조리수 밸브 포함';
       }
       if ([3, 4, 5].includes(no) && values.카드번호) {
+        const number = values.카드번호.replace(/\D/g, '');
         this.context.payment = {
           title: this.context.issuer?.title || (no === 3 ? '신용·체크카드' : '신한카드'),
-          masked: '••••-••••-••••-' + values.카드번호.replace(/\D/g, '').slice(-4)
+          masked: '••••-••••-••••-' + number.slice(-4),
+          passDeclined: number === declinedDemoPassInput.card,
+          transactionDeclined: number === declinedDemoChargeInput.card
         };
       }
       if ([3, 4, 5].includes(no) && values.계좌번호) {
+        const number = values.계좌번호.replace(/\D/g, '');
         this.context.payment = {
           account: true, bank: no === 3 ? values.은행명 : values.은행,
-          masked: '••••-••••-' + values.계좌번호.replace(/\D/g, '').slice(-4)
+          masked: '••••-••••-' + number.slice(-4),
+          passDeclined: number === declinedDemoPassInput.account,
+          transactionDeclined: number === declinedDemoChargeInput.account
         };
       }
       if ([4, 5].includes(no) && screen === 'S06') this.context.virtualBank = values.은행;
@@ -18540,12 +18709,6 @@ window.SKIX_PARTNER_CARDS = [
         this.context.date = undefined;
         this.context.visitEditBefore = undefined;
       }
-      if (no === 17 && ['S03', 'subscriptionOrder'].includes(screen)) {
-        this.context.modifiedAddress = undefined;
-        this.context.dateIso = undefined;
-        this.context.date = undefined;
-        this.context.deliveryDateRequest = undefined;
-      }
       if (no === 17 && screen === 'requestedDeliveryDate') this.context.deliveryDateRequest = {
         reason: values['일정 변경 사유'] && receiptReason(values['일정 변경 사유']),
         note: values['배송 변경 메모'] && receiptReason(values['배송 변경 메모'])
@@ -18595,8 +18758,14 @@ window.SKIX_PARTNER_CARDS = [
     demoBillingContractCount(no) {
       const screen = billingContractScreens[no];
       if (!screen || this.#sessionIdentity?.name !== demoIdentity.name) return undefined;
-      const count = demoBillingContractCounts[normalize(this.#sessionIdentity.phone)];
-      return count === 1 && !auditFlows[no]?.screens?.[screen]?.singleContract ? undefined : count;
+      const phone = normalize(this.#sessionIdentity.phone);
+      const count = no === 7 && demoPenaltyCases[phone] ? 1 : demoBillingContractCounts[phone];
+      return count === 1 && !this.billingSingleContract(no, auditFlows[no]?.screens?.[screen]) ? undefined : count;
+    }
+
+    billingSingleContract(no, screen) {
+      const penaltyCase = no === 7 ? demoPenaltyCases[normalize(this.#sessionIdentity?.phone)] : undefined;
+      return screen?.singleContractByCase?.[penaltyCase] ?? screen?.singleContract;
     }
 
     demoPaymentEditCase() {
@@ -18704,6 +18873,10 @@ window.SKIX_PARTNER_CARDS = [
         this.finishPaymentEdit(source);
         return;
       }
+      if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(target) && this.context.payment?.transactionDeclined) {
+        this.execute('paymentTransactionFailed');
+        return;
+      }
       if (no === 28) this.saveCustomerChange(source, target);
       if (no === 4 && target === 'chargeContract' && this.context.carePaymentReturn) {
         this.context.product = carePaymentProduct;
@@ -18724,10 +18897,12 @@ window.SKIX_PARTNER_CARDS = [
       this.context.auth = { method, target, source, failure: this.screen.auth?.failure };
       const signing = method === 'PASS 전자서명';
       const transfer = [4, 5].includes(this.scenario.no) ? '계좌이체' : '자동이체';
+      const payment = [4, 5].includes(this.scenario.no) && ['S07', 'installmentResult'].includes(target);
       this.synthetic(signing
         ? `PASS에서 ${transfer} 내용을 확인하고 전자서명을 진행해 주세요.`
         : 'PASS 본인인증 화면에서 명의자 정보를 확인해 주세요.', {
         id: '$auth', condition: method,
+        items: payment ? [{ title: '납부 금액', detail: this.fill('[납부 금액]') }] : [],
         actions: [[signing ? '전자서명 확인' : '본인인증 확인', '$authSuccess'], ['취소', '$authCancel']]
       });
     }
@@ -18745,7 +18920,9 @@ window.SKIX_PARTNER_CARDS = [
       const { no } = this.scenario;
       const changeEntry = no === 3 && ['S04', 'S05'].includes(auth.source) || no === 28 && ['s2', 'passRetry'].includes(auth.source);
       const prepaidEntry = no === 45 ? { prepaidCardConfirm: 'prepaidNewCard', prepaidTransferSign: 'prepaidNewAccount' }[auth.source] : undefined;
-      const entry = changeEntry ? auth.source : prepaidEntry;
+      const billingPaymentEntry = [4, 5].includes(no) && ['S07', 'installmentResult'].includes(auth.target)
+        && !this.context.payment?.registered;
+      const entry = changeEntry || billingPaymentEntry ? auth.source : prepaidEntry;
       if (entry) actions.push(['정보 다시 입력', entry]);
       this.synthetic(`${auth.method}을 완료하지 못했어요. 다시 시도해 주세요.`, { id: 'commonPassRetry', kind: 'exception', actions });
     }
@@ -18820,7 +18997,8 @@ window.SKIX_PARTNER_CARDS = [
           const paymentEditDenied = no === 3 && ['S04', 'S05'].includes(auth.source) && this.demoPaymentEditCase() === 'authFailure';
           const phoneChangeDenied = no === 28 && auth.target === 's7' && this.context.customerDraft?.passDeclined;
           const prepaidDenied = no === 45 && auth.target === 'prepaidPaid' && this.context.prepaidPayment?.passDeclined;
-          if (paymentEditDenied || phoneChangeDenied || prepaidDenied) {
+          const billingDenied = [4, 5].includes(no) && ['S07', 'installmentResult'].includes(auth.target) && this.context.payment?.passDeclined;
+          if (paymentEditDenied || phoneChangeDenied || prepaidDenied || billingDenied) {
             this.failPass(auth);
             break;
           }
@@ -18867,15 +19045,18 @@ window.SKIX_PARTNER_CARDS = [
         case '$nativeSmsConsent':
           this.context.nativeSmsConsent = true;
           this.context.nativeSmsBusiness = false;
+          this.context.smsApplicantType = 'personal';
           this.execute(this.context.nativeSmsReturn);
           break;
         case '$nativeSmsBusinessConsent':
           this.context.nativeSmsConsent = true;
           this.context.nativeSmsBusiness = true;
+          this.context.smsApplicantType = 'business';
           this.execute(this.context.nativeSmsReturn);
           break;
         case '$deliveryBusinessConsent':
           this.context.nativeSmsConsent = true;
+          this.context.smsApplicantType = 'business';
           this.execute('deliveryBusinessInput');
           break;
         case '$auditSms': {
@@ -18896,13 +19077,16 @@ window.SKIX_PARTNER_CARDS = [
         }
         case '$auditSmsDecline':
           this.synthetic('휴대폰 확인을 진행하려면 개인정보 수집 및 이용 동의가 필요해요. 다른 문의도 이어서 하실 수 있어요.', {
+            id: this.scenario.phase === '1차' ? '$phoneConsentDeclined' : '$synthetic',
             kind: 'result', actions: [['다른 문의', '$menu']]
           });
           break;
         case '$auditSmsInput':
+          this.context.smsApplicantType = 'personal';
           this.form('확인에 사용할 이름과 휴대폰 번호를 알려 주세요.', ['name', 'phone'], '$auditSendOtp', '인증번호 받기');
           break;
         case '$auditSmsBusinessInput':
+          this.context.smsApplicantType = 'business';
           this.form('확인에 사용할 이름, 휴대폰 번호, 사업자등록번호를 알려 주세요.',
             ['name', 'phone', businessRegistration], '$auditSendOtp', '인증번호 받기');
           break;
@@ -18967,7 +19151,7 @@ window.SKIX_PARTNER_CARDS = [
             this.execute(shared ? this.context.auditAuth?.success ?? '$finish' : this.screen.auth?.success ?? phoneSuccess[no]);
           } else {
             this.context.otpTries = (this.context.otpTries ?? 0) + 1;
-            const attempts = [16, 17].includes(no) ? 3 : otpAttemptLimit;
+            const attempts = smsAttemptLimit(no);
             if (this.context.otpTries >= attempts) {
               this.#pendingIdentity = null;
               this.context.otpCode = undefined;
@@ -19153,6 +19337,12 @@ window.SKIX_PARTNER_CARDS = [
           this.#transferCancelled = true;
           this.execute('transferCancelled');
           break;
+        case '$retryVisitApplicant':
+          this.#sessionIdentity = null;
+          this.#pendingIdentity = null;
+          this.context = {};
+          this.execute(no === 14 ? 'phoneInput' : 'S01');
+          break;
         case '$visitResults':
           this.showVisitResults();
           break;
@@ -19212,18 +19402,18 @@ window.SKIX_PARTNER_CARDS = [
           this.execute(this.context.subscriptionVisit || serviceVisits[this.context.serviceVisit]?.subscription ? 'S07' : 'S03');
           break;
         case '$deliveryOrder':
+          this.resetDeliveryDraft();
           this.execute(this.deliveryOrderEntry());
           break;
         case '$deliveryEditAddress':
         case '$deliveryEditDate': {
-          const next = target === '$deliveryEditAddress' ? 'S04' : 'requestedDeliveryDate';
-          this.context.deliveryEdit = next;
-          this.execute(this.deliveryOrderType() === 'package' ? 'packageChange' : next);
+          this.resetDeliveryDraft();
+          const address = target === '$deliveryEditAddress';
+          const packageOrder = this.deliveryOrderType() === 'package';
+          this.execute(address ? (packageOrder ? 'packageAddressChange' : 'S04')
+            : (packageOrder ? 'packageDateChange' : 'requestedDeliveryDate'));
           break;
         }
-        case '$confirmPackageChange':
-          this.execute(this.context.deliveryEdit);
-          break;
         case '$checkDeliveryAddress':
           this.recordDeliveryEvent('IF_AICC_R040');
           this.context.modifiedAddress = this.context.modifiedAddress.normalize('NFKC').replace(/\s+/g, ' ');
@@ -19242,14 +19432,23 @@ window.SKIX_PARTNER_CARDS = [
           this.recordDeliveryEvent('IF_AICC_R040');
           this.execute(this.deliveryOrderType() === 'unavailable' ? 'noDeliveryDates' : 'S05');
           break;
-        case '$commitDeliveryChange':
+        case '$commitDeliveryChange': {
+          const key = this.context.deliveryOrderKey;
+          const address = this.context.modifiedAddress;
+          const date = this.context.dateIso;
+          if (!key || (!address && !date)) break;
+          const before = this.deliveryItems().filter(({ title }) => title === '배송지' && address || title === '배송일자' && date);
+          const previous = this.context.deliveryOrderEdits?.[key];
+          this.context.deliveryOrderEdits = { ...this.context.deliveryOrderEdits,
+            [key]: { address: address || previous?.address, date: date || previous?.date } };
           this.recordDeliveryEvent('IF_AICC_P004');
-          this.context.deliveryChange = { address: this.context.modifiedAddress, date: this.context.dateIso, ...this.context.deliveryDateRequest };
+          this.context.deliveryChange = { key, address, date, before, ...this.context.deliveryDateRequest };
           this.recordDeliveryEvent('IF_AICC_P021');
           this.execute('S07');
           this.recordDeliveryEvent('S07');
           if (this.deliveryOrderType() === 'created') this.recordDeliveryEvent('IF_AICC_P014');
           break;
+        }
         case '$commitDeliveryMemo':
           this.recordDeliveryEvent('IF_AICC_P005');
           this.recordDeliveryEvent('IF_AICC_P021');
@@ -19580,6 +19779,8 @@ window.SKIX_PARTNER_CARDS = [
   let inputProgress = null;
   let inputMessages = [];
   let revealedCode = null;
+  let smsConsentDraft = null;
+  let smsClockTimer;
   let calendarView = null;
 
   function element(tag, className = "", text = "") {
@@ -19948,6 +20149,7 @@ window.SKIX_PARTNER_CARDS = [
   function renderInputTools(flow) {
     const section = element("div", "input-tools");
     for (const field of flow.fields.filter((field) => field.readonly && field.value)) {
+      if (flow.smsApplicant?.stage === "code" && field.label === "휴대폰 번호") continue;
       const note = element("p", "input-readonly");
       note.append(element("strong", "", field.label), element("span", "", field.value));
       section.append(note);
@@ -20017,6 +20219,157 @@ window.SKIX_PARTNER_CARDS = [
     }
     if (tools.childElementCount) section.append(tools);
     return section;
+  }
+
+  function smsApplicantFields(fields) {
+    const list = element("ul", "sms-applicant-fields");
+    for (const field of fields) {
+      const completed = Boolean(inputProgress && Object.hasOwn(inputProgress.values, field.id));
+      const current = pendingField()?.id === field.id && inputProgress?.fields.includes(field);
+      const item = element("li", "sms-applicant-field");
+      if (current) item.setAttribute("aria-current", "step");
+      const state = completed ? "입력 완료" : current ? "입력할 차례" : "필수";
+      item.append(element("span", "", field.label), element("span", "sms-applicant-field-status", state));
+      list.append(item);
+    }
+    return list;
+  }
+
+  function smsApplicantButton(action, primary = false) {
+    const option = actionButton({ ...action, primary });
+    option.addEventListener("click", () => {
+      if (action.label === "인증번호 재전송") inputProgress = null;
+      applyWorkflowAction(action);
+    });
+    return option;
+  }
+
+  function renderSmsConsent(flow, card) {
+    if (smsConsentDraft?.screen !== flow.screen) {
+      smsConsentDraft = { screen: flow.screen, type: "personal", accepted: false };
+    }
+    const draft = smsConsentDraft;
+    const group = element("div", "sms-applicant-types");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "신청자 유형");
+    const types = [["personal", "개인"], ["business", "개인사업자"]].map(([type, label]) => {
+      const option = button(label, "sms-applicant-type");
+      option.dataset.smsType = type;
+      option.addEventListener("click", () => {
+        if (draft.type !== type) {
+          draft.type = type;
+          draft.accepted = false;
+        }
+        sync();
+      });
+      group.append(option);
+      return [type, option];
+    });
+    const fields = element("div");
+    const consent = element("label", "sms-applicant-consent");
+    const checkbox = element("input");
+    checkbox.type = "checkbox";
+    checkbox.id = "sms-applicant-consent";
+    checkbox.required = true;
+    const copy = element("span", "", "개인정보 수집 및 이용에 동의해요");
+    const scope = element("small", "sms-applicant-scope");
+    checkbox.setAttribute("aria-describedby", "sms-applicant-consent-scope");
+    scope.id = "sms-applicant-consent-scope";
+    copy.append(element("span", "sms-applicant-required", "필수"), scope);
+    consent.append(checkbox, copy);
+    checkbox.addEventListener("change", () => {
+      draft.accepted = checkbox.checked;
+      confirm.disabled = !draft.accepted;
+    });
+    const actions = element("div", "action-list");
+    const confirm = button("동의하고 계속", "action primary");
+    confirm.addEventListener("click", () => {
+      if (!draft.accepted) return;
+      const label = draft.type === "business" ? "개인사업자로 동의하고 계속" : "동의하고 계속";
+      const next = flow.actions.find((action) => action.label === label);
+      if (next && !next.disabled) applyWorkflowAction(next);
+    });
+    actions.append(confirm);
+    const decline = flow.actions.find(({ label }) => label === "동의하지 않음");
+    if (decline) actions.append(smsApplicantButton(decline));
+    function sync() {
+      for (const [type, option] of types) option.setAttribute("aria-pressed", String(type === draft.type));
+      const labels = draft.type === "business" ? ["이름", "휴대폰 번호", "사업자등록번호"] : ["이름", "휴대폰 번호"];
+      fields.replaceChildren(smsApplicantFields(labels.map((label) => ({ label }))));
+      scope.textContent = labels.join("·") + "를 휴대폰 확인에 이용해요.";
+      checkbox.checked = draft.accepted;
+      confirm.disabled = !draft.accepted;
+    }
+    sync();
+    card.append(element("span", "sms-applicant-label", "신청자 유형"), group, fields, consent, actions);
+  }
+
+  function renderSmsCountdown(expiresAt) {
+    const duration = element("span", "sms-applicant-time");
+    const remaining = element("strong");
+    duration.append(element("span", "", "남은 시간"), remaining);
+    function tick() {
+      const seconds = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      remaining.textContent = seconds
+        ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "만료";
+      duration.classList.toggle("is-expired", seconds === 0);
+      if (seconds) smsClockTimer = setTimeout(tick, 250);
+    }
+    tick();
+    return duration;
+  }
+
+  function renderSmsApplicant(flow) {
+    const { stage, type, maskedPhone, expiresAt, attemptsRemaining } = flow.smsApplicant;
+    const title = {
+      consent: "신청자 정보 확인", intake: "신청자 정보 입력", code: "휴대폰 인증번호 확인",
+      failed: "휴대폰 확인 실패", declined: "개인정보 이용 동의하지 않음",
+    }[stage];
+    const card = element("section", "sms-applicant-card");
+    card.dataset.smsApplicant = stage;
+    card.setAttribute("aria-labelledby", "sms-applicant-title");
+    const header = element("div", "sms-applicant-header");
+    const mark = icon("lock");
+    const heading = element("h3", "", title);
+    heading.id = "sms-applicant-title";
+    header.append(mark, heading);
+    card.append(header);
+    if (stage === "consent") {
+      renderSmsConsent(flow, card);
+      return card;
+    }
+    smsConsentDraft = null;
+    if (type && (stage === "intake" || stage === "code")) {
+      const checked = element("div", "sms-applicant-verified");
+      checked.append(element("strong", "", type === "business" ? "개인사업자" : "개인"), icon("check"),
+        element("span", "", "개인정보 수집 및 이용 동의 완료"));
+      card.append(checked);
+    }
+    if (stage === "intake") {
+      card.append(smsApplicantFields(inputProgress?.fields || []));
+    } else if (stage === "code") {
+      if (maskedPhone) {
+        const destination = element("div", "sms-applicant-destination");
+        destination.append(element("span", "", "수신 휴대폰 번호"), element("strong", "", maskedPhone));
+        card.append(destination);
+      }
+      const stats = element("div", "sms-applicant-stats");
+      if (expiresAt) stats.append(renderSmsCountdown(expiresAt));
+      stats.append(element("span", "", `입력 가능 횟수 ${attemptsRemaining}회`));
+      card.append(stats);
+    }
+    const error = flow.fields.find((field) => field.error)?.error;
+    if (error) card.append(element("p", "sms-applicant-error", error));
+    const tools = renderInputTools(flow);
+    if (tools.childElementCount) card.append(tools);
+    const actions = element("div", "action-list");
+    for (const action of flow.actions) {
+      if (action.id === flow.inputSubmitActionId) continue;
+      const primary = ["인증번호 받기", "확인", "상담사 연결"].includes(action.label);
+      actions.append(smsApplicantButton(action, primary));
+    }
+    if (actions.childElementCount) card.append(actions);
+    return card;
   }
 
   function actionButton(action) {
@@ -20496,7 +20849,15 @@ window.SKIX_PARTNER_CARDS = [
   }
 
   function renderControls(flow, picker) {
+    clearTimeout(smsClockTimer);
     controls.replaceChildren();
+    if (flow?.smsApplicant) {
+      const workflow = element("div", "controls");
+      workflow.append(renderSmsApplicant(flow));
+      controls.append(workflow);
+      return;
+    }
+    smsConsentDraft = null;
     if (flow) {
       renderWorkflow(flow, picker);
       return;

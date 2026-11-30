@@ -16,11 +16,11 @@ function createChat(day) {
   return new sandbox.window.SKIXChat(sandbox.window.SKIX_SCENARIOS);
 }
 
-function choose(chat, label) {
+function choose(chat, label, values) {
   const state = chat.getState();
   const action = state.actions.find((candidate) => candidate.label === label);
   assert.ok(action, `${state.scenario.no}:${state.screen.id} has no ${label}`);
-  return chat.choose(action.id);
+  return chat.choose(action.id, values);
 }
 
 function open(chat, no) {
@@ -32,6 +32,124 @@ function open(chat, no) {
 function details(state) {
   return Object.fromEntries(state.messages.at(-1).items.map(({ title, detail }) => [title, detail]));
 }
+
+function chooseAirPay(chat, no) {
+  open(chat, no);
+  choose(chat, '공기청정기 선택');
+  choose(chat, no === 4 ? '요금 납부' : '미납금 납부');
+  if (no === 4) choose(chat, '미납요금과 당월 요금 납부');
+}
+
+test('eligible transfer and virtual payments preserve both receipt choices and the amount', () => {
+  for (const no of [4, 5]) {
+    for (const method of ['실시간 계좌이체', '가상계좌']) {
+      const amount = no === 4 ? '79,600원' : '59,700원';
+      for (const requested of [false, true]) {
+        const chat = createChat(30);
+        chooseAirPay(chat, no);
+        choose(chat, '일회성 납부수단');
+        const choice = choose(chat, method);
+        assert.ok(choice.messages.at(-1).text.includes(amount));
+        const input = choose(chat, requested ? '현금영수증 신청' : '신청 안 함');
+        assert.match(input.messages.at(-1).text, requested ? /계약자 명의로 현금영수증을 신청/ : /현금영수증을 신청하지 않았어요/);
+        assert.ok(input.fields.every(({ label }) => !/영수증|사업자등록번호/.test(label)));
+
+        let result;
+        if (method === '가상계좌') {
+          result = choose(chat, '가상계좌 발급', { 은행: '신한은행', '휴대폰 번호': '010-0000-7788' });
+          assert.equal(details(result)['납부 상태'], '입금 대기');
+          assert.equal(details(result)['안내받을 연락처'], '010-••••-7788');
+        } else {
+          choose(chat, 'PASS 전자서명', { 은행: '신한은행', 계좌번호: '000000001234', 생년월일: '900101' });
+          result = choose(chat, '전자서명 확인');
+        }
+        assert.equal(details(result)[method === '가상계좌' ? '입금할 금액' : '납부 금액'], amount);
+        assert.equal(details(result)['납부 대상'], '공기청정기');
+        assert.equal(details(result).현금영수증, requested ? '계약자 명의로 발행 신청' : '발행 신청 안 함');
+      }
+    }
+  }
+});
+
+test('receipt choice returns to the eligible third-party tender guidance', () => {
+  const chat = createChat(30);
+  chooseAirPay(chat, 5);
+  choose(chat, '등록 결제수단');
+  assert.equal(choose(chat, '가상계좌').screen.id, 'otherPayerReceiptVirtual');
+  assert.equal(choose(chat, '뒤로').screen.id, 'otherPayer');
+});
+
+test('payment rejection after approval has a separate result and PASS failure can return to the form', () => {
+  for (const no of [4, 5]) {
+    const chat = createChat(30);
+    chooseAirPay(chat, no);
+    choose(chat, '일회성 납부수단');
+    choose(chat, '실시간 계좌이체');
+    choose(chat, '현금영수증 신청');
+    const sign = (계좌번호) => choose(chat, 'PASS 전자서명', { 은행: '신한은행', 계좌번호, 생년월일: '900101' });
+    const amount = no === 4 ? '79,600원' : '59,700원';
+    assert.equal(details(sign('000000000018'))['납부 금액'], amount);
+    assert.equal(choose(chat, '전자서명 확인').screen.id, 'commonPassRetry');
+    assert.equal(choose(chat, '정보 다시 입력').screen.id, no === 4 ? 'S05' : 'S05T');
+    sign('000000000021');
+    const failure = choose(chat, '전자서명 확인');
+    assert.equal(failure.screen.id, 'paymentTransactionFailed');
+    assert.equal(details(failure)['처리 상태'], '납부 실패');
+    assert.equal(details(failure)['요청 금액'], amount);
+    assert.equal(details(failure).현금영수증, undefined);
+    assert.match(details(failure)['납부 방법'], /••••-••••-0021/);
+    assert.equal(choose(chat, '다른 계약 보기').screen.id, no === 4 ? 'chargeContract' : 'arrearsContract');
+  }
+
+  const card = createChat(30);
+  open(card, 4);
+  choose(card, '직수 정수기 선택');
+  choose(card, '요금 납부');
+  choose(card, '일회성 납부수단');
+  choose(card, '카드');
+  choose(card, '신한카드');
+  choose(card, 'PASS 본인인증', { 카드번호: '0000000000000021', 유효기간: '12 / 30', 생년월일: '900101' });
+  assert.equal(choose(card, '본인인증 확인').screen.id, 'paymentTransactionFailed');
+});
+
+test('the package triple and cross-package pair show their respective affected products', () => {
+  for (const [phone, group, singleResult, affected] of [
+    ['010-0000-0022', '패키지', 'packageTripleSingleResult', 2],
+    ['010-0000-0023', '크로스 패키지', 'crossPairSingleResult', 1]
+  ]) {
+    const chat = createChat(30);
+    chat.start(8);
+    choose(chat, '분리 접수');
+    choose(chat, '동의하고 계속');
+    const { verification } = choose(chat, '인증번호 받기', { 이름: '김매직', '휴대폰 번호': phone });
+    choose(chat, '확인', { 인증번호: verification.code });
+    const list = chat.start(7, '위약금을 조회해 주세요');
+    assert.equal(list.screen.id, 'S04');
+    assert.equal(list.actions.length, 1);
+    assert.match(details(list)['초소형 라이트 정수기'], new RegExp(group));
+    choose(chat, '초소형 라이트 정수기 선택');
+    choose(chat, '선택한 계약만 조회');
+    choose(chat, '기준일 선택');
+    const single = choose(chat, '위약금 조회', { '해약접수 예정일': '2026-12-02' });
+    assert.equal(single.screen.id, singleResult);
+    const values = details(single);
+    assert.equal(values.제품명, '초소형 라이트 정수기');
+    assert.equal(values.계약번호, 'CT26•••526');
+    assert.equal(values['해약 예정일'], '12월 2일(수)');
+    assert.equal(values.위약금, '129,000원');
+    assert.equal(values.해약금, '149,000원');
+    const affectedProducts = Object.entries(values).filter(([, detail]) => detail.includes('원복 구독료'));
+    assert.equal(affectedProducts.length, affected);
+    assert.match(affectedProducts[0][0], /ACL130Z0SABR.*관철동/);
+    if (affected === 2) assert.match(affectedProducts[1][0], /WPU220PRE.*일산동/);
+
+    choose(chat, '다른 계약 확인');
+    choose(chat, '초소형 라이트 정수기 선택');
+    choose(chat, `${group} 묶음 조회`);
+    const total = choose(chat, '위약금 조회', { '해약접수 예정일': '2026-12-02' });
+    assert.deepEqual(details(total), { '해약 예정일': '12월 2일(수)', '총 해약금': '249,000원' });
+  }
+});
 
 test('current month list shows statuses and an unsettled contract branches by payment date', () => {
   for (const [day, expected, guidance] of [

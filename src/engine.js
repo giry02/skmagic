@@ -9,6 +9,7 @@
   const auditFlows = window.SKIX_FLOW_OVERLAYS ?? {};
   const billingContractScreens = { 1: 'S02', 2: 'S02', 3: 'changeContract', 4: 'chargeContract', 5: 'arrearsContract', 7: 'S04' };
   const demoBillingContractCounts = { '01000000012': 1, '01000000013': 5, '01000000014': 6 };
+  const demoPenaltyCases = { '01000000022': 'packageTriple', '01000000023': 'crossPair' };
   const demoPaymentEditCases = {
     '01000000015': 'lookupFailure', '01000000016': 'cardSaveFailure', '01000000017': 'cmsSaveFailure',
     '01000000018': 'authFailure', '01000000019': 'naverArrears', '01000000020': 'paidBundle'
@@ -16,11 +17,13 @@
   const otpAttemptLimit = 5;
   const passRetryLimit = 5;
   const declinedDemoPassInput = { phone: '01000000018', card: '0000000000000018', account: '000000000018' };
+  const declinedDemoChargeInput = { card: '0000000000000021', account: '000000000021' };
   const monthlyPaymentIntent = /(?:당월|이번\s*달).*(?:납부|결제).*(?:결과|확인|했|됐)/u;
   const penaltyIntent = /위약금|해약비|(?:해약|해지).*(?:얼마|비용)/u;
   const otpValidityMs = 180_000;
   const phoneConsent = '휴대폰 확인을 위해 이름과 휴대폰 번호를 이용해요. 개인정보 수집 및 이용에 동의하시겠어요?';
   const businessRegistration = { label: '사업자등록번호', placeholder: '사업자등록번호 10자리', type: 'password', sample: '000-00-00000' };
+  const smsAttemptLimit = (no) => [16, 17].includes(no) ? 3 : otpAttemptLimit;
   const partnerBenefitsUrl = 'https://www.skmagic.com/event/cardbenefit';
   const sampleIssuers = [
     { title: '신한카드', detail: '신용카드', kind: 'issuer', last4: '1234' },
@@ -360,7 +363,8 @@
     editSymptomPicker: '접수 증상', customSymptom: '접수 증상', editSymptomConfirm: '접수 증상'
   };
   const deliveryEditFields = {
-    packageChange: ['배송지', '배송일자'], S04: ['배송지'], deliveryAddressConfirm: ['배송지'],
+    packageAddressChange: ['배송지', '배송일자'], packageDateChange: ['배송지', '배송일자'],
+    S04: ['배송지'], deliveryAddressConfirm: ['배송지'],
     requestedDeliveryDate: ['배송일자'], S05: ['배송일자'], S06: ['배송일자'], noDeliveryDates: ['배송일자']
   };
 
@@ -584,6 +588,7 @@
 
     getState() {
       const actions = this.actionList();
+      const smsApplicant = this.smsApplicantState(actions);
       // Address search is an intermediate helper. It remains available during input.
       const submissions = this.fields.some((field) => !field.readonly)
         ? actions.filter((action) => action.requiresFields && action.target !== '$address') : [];
@@ -605,18 +610,42 @@
         actions: actions.map(({ target, ...action }) => action),
         inputSubmitActionId,
         fields: this.fields.map((field) => ({ ...field })),
+        smsApplicant,
         verification: this.context.otpCode && this.#pendingIdentity?.code === this.context.otpCode
           && this.fields.some((field) => field.label === '인증번호')
           ? { kind: 'sms', code: this.context.otpCode } : null,
         placeholder: this.screen?.placeholder || defaultPlaceholder,
         secure: Boolean(this.screen?.secure || this.screen?.id === '$auth' || this.fields.some((field) => field.type === 'password')),
-        inputDisabled: Boolean(this.fields.length || ['internal-only', 'closed'].includes(this.screen?.kind) || this.screen?.id === '$auth'),
+        inputDisabled: Boolean(this.fields.length || ['internal-only', 'closed'].includes(this.screen?.kind)
+          || this.screen?.id === '$auth' || smsApplicant?.stage === 'consent'),
         canBack: this.history.length > 0,
         detail: this.screen?.condition || '',
         demoCases: this.scenario?.screens.filter((screen) => screen.id !== this.screen?.id).map((screen) => ({
           id: screen.id, label: screen.condition, kind: screen.kind
         })) ?? []
       };
+    }
+
+    smsApplicantState(actions) {
+      if (this.scenario?.phase !== '1차') return null;
+      const id = this.screen?.id;
+      const type = this.context.smsApplicantType ?? null;
+      if (['$nativeSmsConsent', '$auditSmsConsent'].includes(id)) return { stage: 'consent', type: null };
+      if (id === '$phoneConsentDeclined') return { stage: 'declined', type: null };
+      if (['$phoneConfirmationFailed', 'deliveryPhoneFailed'].includes(id)) return { stage: 'failed', type };
+      if (actions.some(({ target }) => target === '$sendOtp' || target === '$auditSendOtp')) {
+        return { stage: 'intake', type };
+      }
+      if (actions.some(({ target }) => target === '$verifyOtp' || target === '$auditVerifyOtp')) {
+        const phone = this.#pendingIdentity?.phone;
+        return {
+          stage: 'code', type,
+          maskedPhone: phone ? maskNumber(phone) : null,
+          expiresAt: this.context.otpExpiresAt ?? null,
+          attemptsRemaining: smsAttemptLimit(this.scenario.no) - (this.context.otpTries ?? 0)
+        };
+      }
+      return null;
     }
 
     find(query) {
@@ -667,7 +696,7 @@
         || ([13, 14].includes(previousNo) && [14, 15].includes(scenario.no) && previous.serviceVisit) || visitCallbackLink);
       const billingEntry = billingLookupTarget(scenario.no);
       const singleContract = this.demoBillingContractCount(scenario.no) === 1
-        ? auditFlows[scenario.no].screens[billingContractScreens[scenario.no]].singleContract : null;
+        ? this.billingSingleContract(scenario.no, auditFlows[scenario.no].screens[billingContractScreens[scenario.no]]) : null;
       const reuseBilling = !echo && previous.billingVerified && billingEntry
         && (this.demoBillingContractCount(previousNo) !== 1 || singleContract)
         && (!this.demoPaymentEditCase() || scenario.no === 3);
@@ -804,7 +833,7 @@
           return;
         }
         if (count === 1) {
-          const { action, item } = screen.singleContract;
+          const { action, item } = this.billingSingleContract(this.scenario.no, screen);
           screen.explicitActions = [action];
           screen.items = [item];
         }
@@ -868,7 +897,8 @@
         this.context.paymentAmount = screen.paymentAmount;
         this.context.paymentOptions = screen.id;
         this.context.registeredPayment = screen.registeredPayment === 'account' ? savedAccount : savedCard;
-        this.context.paymentReceiptRequested = false;
+        this.context.paymentReceiptRequested = undefined;
+        this.context.payment = undefined;
       }
       if (this.context.transferPaymentReturn && ['S07', 'installmentResult'].includes(screen.id)) {
         const amount = this.context.paymentAmount;
@@ -1101,7 +1131,7 @@
       if (no === 7 && screen.id === 'selectedPenaltyUnavailable' && this.context.product) {
         message.items = [{ title: '선택한 계약', detail: this.context.product }];
       }
-      if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(screen.id)) {
+      if ([4, 5].includes(no) && ['S07', 'installmentResult', 'paymentTransactionFailed'].includes(screen.id)) {
         if (this.context.product) message.items = [{ title: '납부 대상', detail: this.context.product }, ...items];
         if (this.context.payment) {
           const { account, bank, masked, title, registered } = this.context.payment;
@@ -1118,8 +1148,14 @@
           { title: '납부 상태', detail: '입금 대기' }
         ];
       }
-      if ([4, 5].includes(no) && ['S07', 'S07V', 'S08'].includes(screen.id) && this.context.paymentReceiptRequested) {
-        message.items.push({ title: '현금영수증', detail: '계약자 명의로 발행 신청' });
+      if ([4, 5].includes(no) && typeof this.context.paymentReceiptRequested === 'boolean') {
+        const requested = this.context.paymentReceiptRequested;
+        if (screen.id === 'S06' || screen.id === (no === 4 ? 'S05' : 'S05T')) {
+          const receipt = requested ? '계약자 명의로 현금영수증을 신청해요.' : '현금영수증을 신청하지 않았어요.';
+          message.text = `${receipt} ${message.text}`;
+        } else if (['S07', 'S07V', 'S08'].includes(screen.id)) {
+          message.items.push({ title: '현금영수증', detail: requested ? '계약자 명의로 발행 신청' : '발행 신청 안 함' });
+        }
       }
       if (no === 45 && ['prepaidCardConfirm', 'prepaidTransferSign', 'prepaidPaid', 'prepaidVirtualIssued',
         'prepaidVirtualSent', 's7', 'prepaidReceiptSent'].includes(screen.id)) {
@@ -1492,23 +1528,27 @@
     }
 
     deliveryOrderKeys() {
-      return this.context.deliveryProfile === 'multiple' ? Object.keys(deliveryOrders) : ['water'];
+      if (this.context.deliveryProfile === 'multiple') return Object.keys(deliveryOrders);
+      return [this.context.deliveryType === 'package' ? 'package' : 'water'];
     }
 
-    deliveryOrderType(key = this.context.deliveryOrderKey ?? 'water') {
+    deliveryOrderType(key = this.context.deliveryOrderKey ?? this.deliveryOrderKeys()[0]) {
       return this.context.deliveryProfile === 'multiple' ? deliveryOrders[key].type : this.context.deliveryType;
     }
 
-    deliveryItems({ address, date, key = this.context.deliveryOrderKey ?? 'water' } = {}) {
+    deliveryItems({ address, date, key = this.context.deliveryOrderKey ?? this.deliveryOrderKeys()[0] } = {}) {
       const order = deliveryOrders[key];
       const type = this.deliveryOrderType(key);
+      const previous = this.context.deliveryOrderEdits?.[key];
+      const currentAddress = address || previous?.address;
+      const currentDate = date || previous?.date || offsetDate(estimateDateRange().today, order.days);
       return [
         { title: '수령인', detail: '김○○' },
         { title: '수령인 연락처', detail: this.context.maskedPhone || maskNumber(demoPhone) },
-        { title: '배송지', detail: address ? customerAddressDistrict(address) : demoAddress },
-        { title: '배송일자', detail: dateLabel(date || offsetDate(estimateDateRange().today, order.days)) },
+        { title: '배송지', detail: currentAddress ? customerAddressDistrict(currentAddress) : demoAddress },
+        { title: '배송일자', detail: dateLabel(currentDate) },
         { title: '주문번호', detail: order.id },
-        { title: '제품명', detail: order.components || (type === 'package' ? '직수 정수기 · 공기청정기' : order.product) },
+        { title: '제품명', detail: order.components || order.product },
         { title: '주문상태', detail: { created: '납품생성', dispatched: '출고' }[type] || '납품대기' },
         { title: '판매유형', detail: type === 'subscription' ? '구독' : '일시불' }
       ];
@@ -1549,10 +1589,8 @@
           message.items = [...select(original, ['주문번호', '제품명']),
             ...select(original, fields).map(({ title, detail }) => ({ title: `현재 ${title}`, detail })), ...newAddress, ...message.items];
         } else if (id === 'S07' && this.context.deliveryChange) {
-          const { address, date } = this.context.deliveryChange;
-          const changed = [address && '배송지', date && '배송일자'];
           message.items = [...message.items,
-            ...select(original, changed).map(({ title, detail }) => ({ title: `변경 전 ${title}`, detail }))];
+            ...this.context.deliveryChange.before.map(({ title, detail }) => ({ title: `변경 전 ${title}`, detail }))];
         } else if (id === 'S08' && this.context.deliveryNote) {
           message.items = [...select(original, ['주문번호', '제품명', '배송일자']), ...message.items];
         }
@@ -1625,6 +1663,14 @@
 
     deliveryOrderEntry() {
       return { subscription: 'subscriptionOrder', dispatched: 'createdOrder' }[this.deliveryOrderType()] || 'S03';
+    }
+
+    resetDeliveryDraft() {
+      this.context.modifiedAddress = undefined;
+      this.context.dateIso = undefined;
+      this.context.date = undefined;
+      this.context.deliveryDate = undefined;
+      this.context.deliveryDateRequest = undefined;
     }
 
     recordDeliveryEvent(event) {
@@ -2228,8 +2274,8 @@
       if ([4, 5].includes(no) && screen === 'eligibleInstallments' && /일시불|개월 할부/.test(label)) {
         this.context.installmentPeriod = label;
       }
-      if ([4, 5].includes(no) && ['receiptTransfer', 'receiptVirtual'].includes(screen)) {
-        this.context.paymentReceiptRequested = label === '현금영수증 신청';
+      if ([4, 5].includes(no) && ['receiptTransfer', 'receiptVirtual', 'otherPayerReceiptVirtual'].includes(screen)) {
+        this.context.paymentReceiptRequested = label === '뒤로' ? undefined : label === '현금영수증 신청';
       }
       if ([8, 9].includes(no)) {
         const product = values['제품명 또는 모델명'];
@@ -2241,15 +2287,21 @@
         if (['valveOption', 'pairValveOption'].includes(screen)) this.context.moveValve = label === '조리수 밸브 포함';
       }
       if ([3, 4, 5].includes(no) && values.카드번호) {
+        const number = values.카드번호.replace(/\D/g, '');
         this.context.payment = {
           title: this.context.issuer?.title || (no === 3 ? '신용·체크카드' : '신한카드'),
-          masked: '••••-••••-••••-' + values.카드번호.replace(/\D/g, '').slice(-4)
+          masked: '••••-••••-••••-' + number.slice(-4),
+          passDeclined: number === declinedDemoPassInput.card,
+          transactionDeclined: number === declinedDemoChargeInput.card
         };
       }
       if ([3, 4, 5].includes(no) && values.계좌번호) {
+        const number = values.계좌번호.replace(/\D/g, '');
         this.context.payment = {
           account: true, bank: no === 3 ? values.은행명 : values.은행,
-          masked: '••••-••••-' + values.계좌번호.replace(/\D/g, '').slice(-4)
+          masked: '••••-••••-' + number.slice(-4),
+          passDeclined: number === declinedDemoPassInput.account,
+          transactionDeclined: number === declinedDemoChargeInput.account
         };
       }
       if ([4, 5].includes(no) && screen === 'S06') this.context.virtualBank = values.은행;
@@ -2574,12 +2626,6 @@
         this.context.date = undefined;
         this.context.visitEditBefore = undefined;
       }
-      if (no === 17 && ['S03', 'subscriptionOrder'].includes(screen)) {
-        this.context.modifiedAddress = undefined;
-        this.context.dateIso = undefined;
-        this.context.date = undefined;
-        this.context.deliveryDateRequest = undefined;
-      }
       if (no === 17 && screen === 'requestedDeliveryDate') this.context.deliveryDateRequest = {
         reason: values['일정 변경 사유'] && receiptReason(values['일정 변경 사유']),
         note: values['배송 변경 메모'] && receiptReason(values['배송 변경 메모'])
@@ -2629,8 +2675,14 @@
     demoBillingContractCount(no) {
       const screen = billingContractScreens[no];
       if (!screen || this.#sessionIdentity?.name !== demoIdentity.name) return undefined;
-      const count = demoBillingContractCounts[normalize(this.#sessionIdentity.phone)];
-      return count === 1 && !auditFlows[no]?.screens?.[screen]?.singleContract ? undefined : count;
+      const phone = normalize(this.#sessionIdentity.phone);
+      const count = no === 7 && demoPenaltyCases[phone] ? 1 : demoBillingContractCounts[phone];
+      return count === 1 && !this.billingSingleContract(no, auditFlows[no]?.screens?.[screen]) ? undefined : count;
+    }
+
+    billingSingleContract(no, screen) {
+      const penaltyCase = no === 7 ? demoPenaltyCases[normalize(this.#sessionIdentity?.phone)] : undefined;
+      return screen?.singleContractByCase?.[penaltyCase] ?? screen?.singleContract;
     }
 
     demoPaymentEditCase() {
@@ -2738,6 +2790,10 @@
         this.finishPaymentEdit(source);
         return;
       }
+      if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(target) && this.context.payment?.transactionDeclined) {
+        this.execute('paymentTransactionFailed');
+        return;
+      }
       if (no === 28) this.saveCustomerChange(source, target);
       if (no === 4 && target === 'chargeContract' && this.context.carePaymentReturn) {
         this.context.product = carePaymentProduct;
@@ -2758,10 +2814,12 @@
       this.context.auth = { method, target, source, failure: this.screen.auth?.failure };
       const signing = method === 'PASS 전자서명';
       const transfer = [4, 5].includes(this.scenario.no) ? '계좌이체' : '자동이체';
+      const payment = [4, 5].includes(this.scenario.no) && ['S07', 'installmentResult'].includes(target);
       this.synthetic(signing
         ? `PASS에서 ${transfer} 내용을 확인하고 전자서명을 진행해 주세요.`
         : 'PASS 본인인증 화면에서 명의자 정보를 확인해 주세요.', {
         id: '$auth', condition: method,
+        items: payment ? [{ title: '납부 금액', detail: this.fill('[납부 금액]') }] : [],
         actions: [[signing ? '전자서명 확인' : '본인인증 확인', '$authSuccess'], ['취소', '$authCancel']]
       });
     }
@@ -2779,7 +2837,9 @@
       const { no } = this.scenario;
       const changeEntry = no === 3 && ['S04', 'S05'].includes(auth.source) || no === 28 && ['s2', 'passRetry'].includes(auth.source);
       const prepaidEntry = no === 45 ? { prepaidCardConfirm: 'prepaidNewCard', prepaidTransferSign: 'prepaidNewAccount' }[auth.source] : undefined;
-      const entry = changeEntry ? auth.source : prepaidEntry;
+      const billingPaymentEntry = [4, 5].includes(no) && ['S07', 'installmentResult'].includes(auth.target)
+        && !this.context.payment?.registered;
+      const entry = changeEntry || billingPaymentEntry ? auth.source : prepaidEntry;
       if (entry) actions.push(['정보 다시 입력', entry]);
       this.synthetic(`${auth.method}을 완료하지 못했어요. 다시 시도해 주세요.`, { id: 'commonPassRetry', kind: 'exception', actions });
     }
@@ -2854,7 +2914,8 @@
           const paymentEditDenied = no === 3 && ['S04', 'S05'].includes(auth.source) && this.demoPaymentEditCase() === 'authFailure';
           const phoneChangeDenied = no === 28 && auth.target === 's7' && this.context.customerDraft?.passDeclined;
           const prepaidDenied = no === 45 && auth.target === 'prepaidPaid' && this.context.prepaidPayment?.passDeclined;
-          if (paymentEditDenied || phoneChangeDenied || prepaidDenied) {
+          const billingDenied = [4, 5].includes(no) && ['S07', 'installmentResult'].includes(auth.target) && this.context.payment?.passDeclined;
+          if (paymentEditDenied || phoneChangeDenied || prepaidDenied || billingDenied) {
             this.failPass(auth);
             break;
           }
@@ -2901,15 +2962,18 @@
         case '$nativeSmsConsent':
           this.context.nativeSmsConsent = true;
           this.context.nativeSmsBusiness = false;
+          this.context.smsApplicantType = 'personal';
           this.execute(this.context.nativeSmsReturn);
           break;
         case '$nativeSmsBusinessConsent':
           this.context.nativeSmsConsent = true;
           this.context.nativeSmsBusiness = true;
+          this.context.smsApplicantType = 'business';
           this.execute(this.context.nativeSmsReturn);
           break;
         case '$deliveryBusinessConsent':
           this.context.nativeSmsConsent = true;
+          this.context.smsApplicantType = 'business';
           this.execute('deliveryBusinessInput');
           break;
         case '$auditSms': {
@@ -2930,13 +2994,16 @@
         }
         case '$auditSmsDecline':
           this.synthetic('휴대폰 확인을 진행하려면 개인정보 수집 및 이용 동의가 필요해요. 다른 문의도 이어서 하실 수 있어요.', {
+            id: this.scenario.phase === '1차' ? '$phoneConsentDeclined' : '$synthetic',
             kind: 'result', actions: [['다른 문의', '$menu']]
           });
           break;
         case '$auditSmsInput':
+          this.context.smsApplicantType = 'personal';
           this.form('확인에 사용할 이름과 휴대폰 번호를 알려 주세요.', ['name', 'phone'], '$auditSendOtp', '인증번호 받기');
           break;
         case '$auditSmsBusinessInput':
+          this.context.smsApplicantType = 'business';
           this.form('확인에 사용할 이름, 휴대폰 번호, 사업자등록번호를 알려 주세요.',
             ['name', 'phone', businessRegistration], '$auditSendOtp', '인증번호 받기');
           break;
@@ -3001,7 +3068,7 @@
             this.execute(shared ? this.context.auditAuth?.success ?? '$finish' : this.screen.auth?.success ?? phoneSuccess[no]);
           } else {
             this.context.otpTries = (this.context.otpTries ?? 0) + 1;
-            const attempts = [16, 17].includes(no) ? 3 : otpAttemptLimit;
+            const attempts = smsAttemptLimit(no);
             if (this.context.otpTries >= attempts) {
               this.#pendingIdentity = null;
               this.context.otpCode = undefined;
@@ -3187,6 +3254,12 @@
           this.#transferCancelled = true;
           this.execute('transferCancelled');
           break;
+        case '$retryVisitApplicant':
+          this.#sessionIdentity = null;
+          this.#pendingIdentity = null;
+          this.context = {};
+          this.execute(no === 14 ? 'phoneInput' : 'S01');
+          break;
         case '$visitResults':
           this.showVisitResults();
           break;
@@ -3246,18 +3319,18 @@
           this.execute(this.context.subscriptionVisit || serviceVisits[this.context.serviceVisit]?.subscription ? 'S07' : 'S03');
           break;
         case '$deliveryOrder':
+          this.resetDeliveryDraft();
           this.execute(this.deliveryOrderEntry());
           break;
         case '$deliveryEditAddress':
         case '$deliveryEditDate': {
-          const next = target === '$deliveryEditAddress' ? 'S04' : 'requestedDeliveryDate';
-          this.context.deliveryEdit = next;
-          this.execute(this.deliveryOrderType() === 'package' ? 'packageChange' : next);
+          this.resetDeliveryDraft();
+          const address = target === '$deliveryEditAddress';
+          const packageOrder = this.deliveryOrderType() === 'package';
+          this.execute(address ? (packageOrder ? 'packageAddressChange' : 'S04')
+            : (packageOrder ? 'packageDateChange' : 'requestedDeliveryDate'));
           break;
         }
-        case '$confirmPackageChange':
-          this.execute(this.context.deliveryEdit);
-          break;
         case '$checkDeliveryAddress':
           this.recordDeliveryEvent('IF_AICC_R040');
           this.context.modifiedAddress = this.context.modifiedAddress.normalize('NFKC').replace(/\s+/g, ' ');
@@ -3276,14 +3349,23 @@
           this.recordDeliveryEvent('IF_AICC_R040');
           this.execute(this.deliveryOrderType() === 'unavailable' ? 'noDeliveryDates' : 'S05');
           break;
-        case '$commitDeliveryChange':
+        case '$commitDeliveryChange': {
+          const key = this.context.deliveryOrderKey;
+          const address = this.context.modifiedAddress;
+          const date = this.context.dateIso;
+          if (!key || (!address && !date)) break;
+          const before = this.deliveryItems().filter(({ title }) => title === '배송지' && address || title === '배송일자' && date);
+          const previous = this.context.deliveryOrderEdits?.[key];
+          this.context.deliveryOrderEdits = { ...this.context.deliveryOrderEdits,
+            [key]: { address: address || previous?.address, date: date || previous?.date } };
           this.recordDeliveryEvent('IF_AICC_P004');
-          this.context.deliveryChange = { address: this.context.modifiedAddress, date: this.context.dateIso, ...this.context.deliveryDateRequest };
+          this.context.deliveryChange = { key, address, date, before, ...this.context.deliveryDateRequest };
           this.recordDeliveryEvent('IF_AICC_P021');
           this.execute('S07');
           this.recordDeliveryEvent('S07');
           if (this.deliveryOrderType() === 'created') this.recordDeliveryEvent('IF_AICC_P014');
           break;
+        }
         case '$commitDeliveryMemo':
           this.recordDeliveryEvent('IF_AICC_P005');
           this.recordDeliveryEvent('IF_AICC_P021');

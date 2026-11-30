@@ -800,8 +800,8 @@ test("delivery inquiry details continue to additional questions without an edit 
   const detail = chooseAvailable(chat, "직수 정수기 주문 선택");
   assert.equal(detail.screen.id, "S03");
   assert.equal(detail.messages.at(-1).text, "제품 배송 정보를 확인해 드릴게요.");
-  assert.deepEqual(Array.from(detail.actions, ({ label }) => label), ["계속하기"]);
-  assert.equal(chooseAvailable(chat, "계속하기").screen.id, "S07");
+  assert.deepEqual(Array.from(detail.actions, ({ label }) => label), ["추가 문의"]);
+  assert.equal(chooseAvailable(chat, "추가 문의").screen.id, "S07");
 });
 
 test("delivery changes follow the original address, order update, and installer connectors", () => {

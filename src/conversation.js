@@ -94,6 +94,8 @@
   let inputProgress = null;
   let inputMessages = [];
   let revealedCode = null;
+  let smsConsentDraft = null;
+  let smsClockTimer;
   let calendarView = null;
 
   function element(tag, className = "", text = "") {
@@ -462,6 +464,7 @@
   function renderInputTools(flow) {
     const section = element("div", "input-tools");
     for (const field of flow.fields.filter((field) => field.readonly && field.value)) {
+      if (flow.smsApplicant?.stage === "code" && field.label === "휴대폰 번호") continue;
       const note = element("p", "input-readonly");
       note.append(element("strong", "", field.label), element("span", "", field.value));
       section.append(note);
@@ -531,6 +534,157 @@
     }
     if (tools.childElementCount) section.append(tools);
     return section;
+  }
+
+  function smsApplicantFields(fields) {
+    const list = element("ul", "sms-applicant-fields");
+    for (const field of fields) {
+      const completed = Boolean(inputProgress && Object.hasOwn(inputProgress.values, field.id));
+      const current = pendingField()?.id === field.id && inputProgress?.fields.includes(field);
+      const item = element("li", "sms-applicant-field");
+      if (current) item.setAttribute("aria-current", "step");
+      const state = completed ? "입력 완료" : current ? "입력할 차례" : "필수";
+      item.append(element("span", "", field.label), element("span", "sms-applicant-field-status", state));
+      list.append(item);
+    }
+    return list;
+  }
+
+  function smsApplicantButton(action, primary = false) {
+    const option = actionButton({ ...action, primary });
+    option.addEventListener("click", () => {
+      if (action.label === "인증번호 재전송") inputProgress = null;
+      applyWorkflowAction(action);
+    });
+    return option;
+  }
+
+  function renderSmsConsent(flow, card) {
+    if (smsConsentDraft?.screen !== flow.screen) {
+      smsConsentDraft = { screen: flow.screen, type: "personal", accepted: false };
+    }
+    const draft = smsConsentDraft;
+    const group = element("div", "sms-applicant-types");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "신청자 유형");
+    const types = [["personal", "개인"], ["business", "개인사업자"]].map(([type, label]) => {
+      const option = button(label, "sms-applicant-type");
+      option.dataset.smsType = type;
+      option.addEventListener("click", () => {
+        if (draft.type !== type) {
+          draft.type = type;
+          draft.accepted = false;
+        }
+        sync();
+      });
+      group.append(option);
+      return [type, option];
+    });
+    const fields = element("div");
+    const consent = element("label", "sms-applicant-consent");
+    const checkbox = element("input");
+    checkbox.type = "checkbox";
+    checkbox.id = "sms-applicant-consent";
+    checkbox.required = true;
+    const copy = element("span", "", "개인정보 수집 및 이용에 동의해요");
+    const scope = element("small", "sms-applicant-scope");
+    checkbox.setAttribute("aria-describedby", "sms-applicant-consent-scope");
+    scope.id = "sms-applicant-consent-scope";
+    copy.append(element("span", "sms-applicant-required", "필수"), scope);
+    consent.append(checkbox, copy);
+    checkbox.addEventListener("change", () => {
+      draft.accepted = checkbox.checked;
+      confirm.disabled = !draft.accepted;
+    });
+    const actions = element("div", "action-list");
+    const confirm = button("동의하고 계속", "action primary");
+    confirm.addEventListener("click", () => {
+      if (!draft.accepted) return;
+      const label = draft.type === "business" ? "개인사업자로 동의하고 계속" : "동의하고 계속";
+      const next = flow.actions.find((action) => action.label === label);
+      if (next && !next.disabled) applyWorkflowAction(next);
+    });
+    actions.append(confirm);
+    const decline = flow.actions.find(({ label }) => label === "동의하지 않음");
+    if (decline) actions.append(smsApplicantButton(decline));
+    function sync() {
+      for (const [type, option] of types) option.setAttribute("aria-pressed", String(type === draft.type));
+      const labels = draft.type === "business" ? ["이름", "휴대폰 번호", "사업자등록번호"] : ["이름", "휴대폰 번호"];
+      fields.replaceChildren(smsApplicantFields(labels.map((label) => ({ label }))));
+      scope.textContent = labels.join("·") + "를 휴대폰 확인에 이용해요.";
+      checkbox.checked = draft.accepted;
+      confirm.disabled = !draft.accepted;
+    }
+    sync();
+    card.append(element("span", "sms-applicant-label", "신청자 유형"), group, fields, consent, actions);
+  }
+
+  function renderSmsCountdown(expiresAt) {
+    const duration = element("span", "sms-applicant-time");
+    const remaining = element("strong");
+    duration.append(element("span", "", "남은 시간"), remaining);
+    function tick() {
+      const seconds = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      remaining.textContent = seconds
+        ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "만료";
+      duration.classList.toggle("is-expired", seconds === 0);
+      if (seconds) smsClockTimer = setTimeout(tick, 250);
+    }
+    tick();
+    return duration;
+  }
+
+  function renderSmsApplicant(flow) {
+    const { stage, type, maskedPhone, expiresAt, attemptsRemaining } = flow.smsApplicant;
+    const title = {
+      consent: "신청자 정보 확인", intake: "신청자 정보 입력", code: "휴대폰 인증번호 확인",
+      failed: "휴대폰 확인 실패", declined: "개인정보 이용 동의하지 않음",
+    }[stage];
+    const card = element("section", "sms-applicant-card");
+    card.dataset.smsApplicant = stage;
+    card.setAttribute("aria-labelledby", "sms-applicant-title");
+    const header = element("div", "sms-applicant-header");
+    const mark = icon("lock");
+    const heading = element("h3", "", title);
+    heading.id = "sms-applicant-title";
+    header.append(mark, heading);
+    card.append(header);
+    if (stage === "consent") {
+      renderSmsConsent(flow, card);
+      return card;
+    }
+    smsConsentDraft = null;
+    if (type && (stage === "intake" || stage === "code")) {
+      const checked = element("div", "sms-applicant-verified");
+      checked.append(element("strong", "", type === "business" ? "개인사업자" : "개인"), icon("check"),
+        element("span", "", "개인정보 수집 및 이용 동의 완료"));
+      card.append(checked);
+    }
+    if (stage === "intake") {
+      card.append(smsApplicantFields(inputProgress?.fields || []));
+    } else if (stage === "code") {
+      if (maskedPhone) {
+        const destination = element("div", "sms-applicant-destination");
+        destination.append(element("span", "", "수신 휴대폰 번호"), element("strong", "", maskedPhone));
+        card.append(destination);
+      }
+      const stats = element("div", "sms-applicant-stats");
+      if (expiresAt) stats.append(renderSmsCountdown(expiresAt));
+      stats.append(element("span", "", `입력 가능 횟수 ${attemptsRemaining}회`));
+      card.append(stats);
+    }
+    const error = flow.fields.find((field) => field.error)?.error;
+    if (error) card.append(element("p", "sms-applicant-error", error));
+    const tools = renderInputTools(flow);
+    if (tools.childElementCount) card.append(tools);
+    const actions = element("div", "action-list");
+    for (const action of flow.actions) {
+      if (action.id === flow.inputSubmitActionId) continue;
+      const primary = ["인증번호 받기", "확인", "상담사 연결"].includes(action.label);
+      actions.append(smsApplicantButton(action, primary));
+    }
+    if (actions.childElementCount) card.append(actions);
+    return card;
   }
 
   function actionButton(action) {
@@ -1010,7 +1164,15 @@
   }
 
   function renderControls(flow, picker) {
+    clearTimeout(smsClockTimer);
     controls.replaceChildren();
+    if (flow?.smsApplicant) {
+      const workflow = element("div", "controls");
+      workflow.append(renderSmsApplicant(flow));
+      controls.append(workflow);
+      return;
+    }
+    smsConsentDraft = null;
     if (flow) {
       renderWorkflow(flow, picker);
       return;

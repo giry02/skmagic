@@ -139,6 +139,36 @@ test('12 checks the exact diagnosed model and symptom before reusing 13 service 
   }
 });
 
+test('08, 09 and 12 preserve the two contract-address choices after ownership verification', () => {
+  const address = { 주소: '서울 강서구 마곡동', '서비스 당일 연락받으실 휴대폰 번호': '010-0000-6543' };
+  const configurations = [
+    [8, ['분리 접수'], ['직수 정수기 선택', '이사·이동 완료', '다른 주소 입력'], 'moveAddressConsent', 'moveContractAddressConfirmed'],
+    [9, ['재설치 접수'], ['직수 정수기 선택', '이사·이동 완료', '주소 입력'], 'moveAddressConsent', 'moveContractAddressConfirmed'],
+    [12, ['정수기 선택', '물·급수', '출수', '출수량이 줄었어요'], ['새 주소'], 'serviceContractAddress', 'serviceContractAddressConfirmed']
+  ];
+  for (const [no, initial, intake, consentId, confirmationId] of configurations) {
+    const continueFrom = (decision) => {
+      const chat = begin(no);
+      for (const step of initial) choose(chat, step);
+      verify(chat, '010-0000-1234');
+      for (const step of intake) choose(chat, step);
+      let consent = choose(chat, '예약 가능일자 확인', address);
+      if (consent.actions.some(({ label }) => label === 'PASS 본인인증')) {
+        consent = choose(chat, 'PASS 본인인증');
+        if (consent.screen.id === '$auth') consent = choose(chat, '본인인증 확인');
+      }
+      assert.equal(consent.screen.id, consentId);
+      assert.match(consent.messages.at(-1).text, /계약자 주소도 함께 변경할까요/);
+      const next = choose(chat, decision);
+      if (decision === '아니오') return next.screen.id;
+      assert.equal(next.screen.id, confirmationId);
+      assert.match(next.messages.at(-1).text, /반영하도록 선택/);
+      return choose(chat, '계속').screen.id;
+    };
+    assert.equal(continueFrom('네'), continueFrom('아니오'));
+  }
+});
+
 test('13–17 generic identity failures do not disclose order-count or shipment fixtures', () => {
   for (const [no, phone, denied, matched] of [
     [13, '010-0000-0003', 'S05', 'S06'], [14, '010-0000-0002', 'missingCustomer', 'S11'],
@@ -148,4 +178,100 @@ test('13–17 generic identity failures do not disclose order-count or shipment 
     assert.equal(verify(begin(no), phone, '권한없음').screen.id, denied);
     assert.equal(verify(begin(no), phone).screen.id, matched);
   }
+});
+
+test('13–15 distinguish an unmatched applicant from zero visits and accept a correction', () => {
+  for (const [no, mismatchId, emptyId] of [[13, 'S05', 'S06'], [14, 'missingCustomer', 'S09'], [15, 'missingCustomer', 'S06']]) {
+    const chat = begin(no);
+    const mismatch = verify(chat, '010-0000-1234', '이매직');
+    assert.equal(mismatch.screen.id, mismatchId);
+    assert.match(mismatch.messages.at(-1).text, /일치하는 고객 정보가 없어/);
+    assert.equal(mismatch.messages.at(-1).items.length, 0);
+    const retry = choose(chat, '다시 확인하기');
+    assert.equal(retry.screen.id, '$nativeSmsConsent');
+    const zero = verify(chat, '010-0000-0003');
+    assert.equal(zero.screen.id, emptyId);
+    assert.equal(zero.messages.at(-1).items.length, 0);
+    assert.ok(zero.actions.some(({ label }) => label === '추가 문의'));
+    assert.ok(zero.actions.some(({ label }) => label === '상담 종료'));
+    if (no === 15) {
+      assert.equal(choose(chat, '다시 확인하기').screen.id, '$nativeSmsConsent');
+      assert.equal(verify(chat, '010-0000-1234').screen.id, 'S02');
+    }
+  }
+});
+
+test('16 returns both a selected delivery and an empty lookup to the added inquiry prompt', () => {
+  for (const phone of ['010-0000-1234', '010-0000-0000']) {
+    const chat = begin(16);
+    const lookup = verify(chat, phone);
+    if (lookup.screen.id === 'S02') choose(chat, '직수 정수기 주문 선택');
+    const followUp = choose(chat, '추가 문의');
+    assert.equal(followUp.screen.id, 'S07');
+    assert.match(followUp.messages.at(-1).text, /다른 내용도 도와드릴까요/);
+    assert.equal(choose(chat, '상담 종료').screen.kind, 'closed');
+  }
+});
+
+test('17 keeps a package order and its current details through address and date confirmations', () => {
+  const startPackage = () => {
+    const chat = begin(17);
+    const list = verify(chat, '010-0000-0007');
+    assert.deepEqual(Array.from(list.actions, ({ label }) => label), ['정수기·비데 패키지 주문 선택']);
+    return { chat, order: choose(chat, '정수기·비데 패키지 주문 선택') };
+  };
+  const packageOrder = (state) => {
+    assert.equal(detail(state, '주문번호'), 'DL-261125-003');
+    assert.equal(detail(state, '제품명'), '직수 정수기 · 비데');
+  };
+  const { chat, order } = startPackage();
+  packageOrder(order);
+  const warning = choose(chat, '배송주소 수정');
+  assert.equal(warning.screen.id, 'packageAddressChange');
+  assert.match(warning.messages.at(-1).text, /모든 제품의 배송주소/);
+  packageOrder(warning);
+  packageOrder(choose(chat, '확인'));
+  const review = choose(chat, '주소 확인', { '배송 주소': '서울 종로구 청계천로 85' });
+  assert.equal(review.screen.id, 'deliveryAddressConfirm');
+  packageOrder(review);
+  assert.ok(!chat.context.deliveryEvents.includes('IF_AICC_P004'));
+  const address = choose(chat, '배송주소 변경 요청');
+  packageOrder(address);
+  assert.equal(detail(address, '배송일자'), detail(order, '배송일자'));
+  assert.equal(detail(address, '변경 전 배송지'), detail(order, '배송지'));
+  assert.equal(detail(address, '배송지'), '서울 종로구 •••');
+  assert.doesNotMatch(JSON.stringify(address.messages), /청계천로\s+85/);
+
+  const dated = startPackage();
+  const dateWarning = choose(dated.chat, '배송일정 수정');
+  assert.equal(dateWarning.screen.id, 'packageDateChange');
+  assert.match(dateWarning.messages.at(-1).text, /모든 제품의 배송일/);
+  const request = choose(dated.chat, '확인');
+  packageOrder(request);
+  const dates = choose(dated.chat, '예약 가능일자 확인', { '희망 배송일': request.fields[0].sample });
+  packageOrder(dates);
+  const selected = choose(dated.chat, dates.actions.find(({ label }) => /일\s*\([월화수목금토일]\) 선택$/u.test(label)).label);
+  const date = choose(dated.chat, '확인');
+  packageOrder(date);
+  assert.equal(detail(date, '배송일자'), selected.selectedDate);
+  assert.equal(detail(date, '변경 전 배송일자'), detail(dated.order, '배송일자'));
+  assert.equal(detail(date, '배송지'), detail(dated.order, '배송지'));
+  assert.equal(detail(date, '변경 전 배송지'), undefined);
+});
+
+test('17 discards an abandoned address when the customer starts a separate date change', () => {
+  const chat = begin(17);
+  verify(chat, '010-0000-0011');
+  const original = choose(chat, '직수 정수기 주문 선택');
+  choose(chat, '배송주소 수정');
+  const resume = choose(chat, '주소 확인', { '배송 주소': '서울 종로구 청계천로 85' });
+  assert.equal(resume.screen.id, 'requestedDeliveryDate');
+  choose(chat, '뒤로');
+  const request = choose(chat, '배송일정 수정');
+  const dates = choose(chat, '예약 가능일자 확인', { '희망 배송일': request.fields[0].sample });
+  assert.equal(detail(dates, '새 배송주소'), undefined);
+  choose(chat, dates.actions.find(({ label }) => /일\s*\([월화수목금토일]\) 선택$/u.test(label)).label);
+  const completed = choose(chat, '확인');
+  assert.equal(detail(completed, '배송지'), detail(original, '배송지'));
+  assert.equal(detail(completed, '변경 전 배송지'), undefined);
 });
