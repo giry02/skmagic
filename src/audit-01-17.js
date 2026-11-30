@@ -172,9 +172,12 @@
           message: '결제정보를 변경하면 동일한 묶음 번호의 상품 전체에 적용돼요. 결제정보를 일괄 변경하시겠어요?',
           actions: [['일괄 변경', 'S03'], ['아니오', '$handoff']]
         },
-        S03: { message: '등록할 납부수단을 선택해 주세요. 본인 명의의 결제수단만 등록할 수 있어요.' },
-        S04: { fields: cardFields },
-        S05: { fields: transferFields },
+        S03: {
+          message: '납부수단을 선택해 주세요. 본인 명의의 결제수단만 등록할 수 있어요.',
+          actions: [['카드', 'S04'], ['CMS', 'S05']]
+        },
+        S04: { fields: [cardFields[0], { ...cardFields[1], placeholder: 'MMYY', sample: '1230' }, birthday] },
+        S05: { fields: [{ ...bank, label: '은행명' }, account, birthday] },
         S08: {
           message: '신청하신 정보로 결제수단 변경을 처리했어요.',
           actions: [['다른 계약 보기', 'changeContract'], ['추가 문의', '$menu'], ['상담 종료', '$finish']]

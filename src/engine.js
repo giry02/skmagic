@@ -111,7 +111,7 @@
   const optionTargets = {
     1: { S01: ['S02'], S02: ['S03', 'S03'], S03: ['@3', '@7'], S08: ['S02'], S09: ['$handoff'] },
     2: { S01: ['S02'], S02: ['S03'], S03: ['@3', '@7'], S04: ['@5', '@3', '@7'], S06: ['S02'], S07: ['$handoff'] },
-    3: { S02: ['S03', '$finish'], S03: ['$issuerPicker', 'S05'], S04: ['S08'], S05: ['S08'], S06: ['$handoff'], S07: ['$handoff'] },
+    3: { S02: ['S03', '$finish'], S04: ['S08'], S05: ['S08'], S06: ['$handoff'], S07: ['$handoff'] },
     4: { S01: ['S02'], S02: ['$savedPicker', '$issuerPicker', 'S05'], S03: ['$handoff'], S04: ['S07'], S05: ['S07'], S06: ['S07V'], S08: ['$handoff'], S09: ['$handoff'] },
     5: { S01: ['S02'], S02: ['S04', '$menu'], S03: ['$menu'], S04: ['$issuerPicker', 'S05T'], S05: ['S07'], S05T: ['S07'], S06: ['S08'], S07: ['$menu'], S09: ['$handoff'] },
     6: { S02: ['S03'], S03: ['$cardBenefits'], S04: ['S05', 'S06'] },
@@ -354,7 +354,7 @@
   };
   const paymentEditDetails = new Set(['ordinaryPaymentDetails', 'airPaymentDetails', 'bundlePaymentDetails', 'dishwasherPaymentDetails',
     'naverPaymentDetails', 'membershipPaymentDetails', 'electricPaymentDetails']);
-  const paymentEditSteps = new Set(['applyNextMonth', 'applyNextMonthBundle', 'applyThisMonth', 'applyThisMonthSingle', 'S02', 'S03', '$issuerPicker', 'S04', 'S05', '$auth']);
+  const paymentEditSteps = new Set(['applyNextMonth', 'applyNextMonthBundle', 'applyThisMonth', 'applyThisMonthSingle', 'S02', 'S03', 'S04', 'S05', '$auth']);
   const visitEditFields = {
     S03: '방문 주소', visitAddressConfirm: '방문 주소', moveDateForChange: '방문 예정일', S04: '방문 예정일', S05: '방문 연락처',
     editSymptomPicker: '접수 증상', customSymptom: '접수 증상', editSymptomConfirm: '접수 증상'
@@ -405,7 +405,10 @@
     if (/사업자등록번호/.test(field.label) && !/^\d{10}$/.test(digits)) return '사업자등록번호는 숫자 10자리로 입력해 주세요.';
     if (field.type !== 'date' && /생년월일|인증번호/.test(field.label) && !/^\d{6}$/.test(input)) return '숫자 6자리를 입력해 주세요.';
     if (/계좌번호/.test(field.label) && !/^\d{8,16}$/.test(digits)) return '계좌번호는 숫자 8~16자리로 입력해 주세요.';
-    if (/유효기간/.test(field.label) && !/^(0[1-9]|1[0-2])\s*\/?\s*\d{2}$/.test(input)) return '유효기간을 MM/YY 형식으로 입력해 주세요.';
+    if (/유효기간/.test(field.label) && !/^(0[1-9]|1[0-2])\s*\/?\s*\d{2}$/.test(input)) {
+      const format = field.placeholder === 'MMYY' ? 'MMYY' : 'MM/YY';
+      return `유효기간을 ${format} 형식으로 입력해 주세요.`;
+    }
     if (field.type === 'date') {
       const date = new Date(`${input}T12:00:00Z`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(input) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== input) {
@@ -669,8 +672,11 @@
         && (this.demoBillingContractCount(previousNo) !== 1 || singleContract)
         && (!this.demoPaymentEditCase() || scenario.no === 3);
       const reuseDepositInquiry = !echo && previousNo === 1 && scenario.no === 39 && previous.billingVerified && previous.product === '직수 정수기';
+      const alreadyChosePaymentEdit = reuseBilling && previousNo === 1 && scenario.no === 3
+        && customerText === '결제정보 변경' && ['S03', 'airPaymentDetails'].includes(this.screen?.id);
       this.scenario = scenario;
       this.context = { request: customerText || '' };
+      if (alreadyChosePaymentEdit) this.context.continuePaymentEdit = true;
       if (!echo && previousNo === 19 && scenario.no === 4 && previous.phoneVerified && this.screen?.id === 's7') {
         this.context.documentPaymentProduct = { water: '직수 정수기', air: '공기청정기' }[giroContractKey(previous.billContract)];
       }
@@ -880,6 +886,12 @@
           this.completePass({ method: 'PASS 본인인증', target: lookup[1], source: screen.id, failure: screen.auth?.failure });
           return;
         }
+      }
+      if (this.context.continuePaymentEdit && paymentEditDetails.has(screen.id)) {
+        this.context.continuePaymentEdit = false;
+        this.showPaymentEditContext({ items: screen.items.map((item) => ({ ...item })) }, screen.id);
+        this.execute('$paymentEditEligibility');
+        return;
       }
       this.sayScreen(properties);
     }
@@ -1796,9 +1808,9 @@
       if (id === '$receiptPicker') {
         return { kind: 'card-transaction', title: '카드 결제 내역 선택' };
       }
-      if ((no === 3 && id === 'S03') || ([4, 5].includes(no) && (
+      if ([4, 5].includes(no) && (
         typeof this.screen.paymentAmount === 'number' || ['oneTimeMethods', 'receiptPaymentMethods', 'invoiceReceiptMethods'].includes(id)
-      ))) {
+      )) {
         return { kind: 'payment-method', title: '결제수단 선택' };
       }
       return null;
@@ -2230,13 +2242,13 @@
       }
       if ([3, 4, 5].includes(no) && values.카드번호) {
         this.context.payment = {
-          title: this.context.issuer?.title || '신한카드',
+          title: this.context.issuer?.title || (no === 3 ? '신용·체크카드' : '신한카드'),
           masked: '••••-••••-••••-' + values.카드번호.replace(/\D/g, '').slice(-4)
         };
       }
       if ([3, 4, 5].includes(no) && values.계좌번호) {
         this.context.payment = {
-          account: true, bank: values.은행,
+          account: true, bank: no === 3 ? values.은행명 : values.은행,
           masked: '••••-••••-' + values.계좌번호.replace(/\D/g, '').slice(-4)
         };
       }
@@ -3007,7 +3019,7 @@
             this.execute('eligibleInstallments');
             break;
           }
-          this.synthetic(no === 3 ? '등록할 카드의 카드사를 선택해 주세요.' : '결제에 사용할 카드의 카드사를 선택해 주세요.', { id: target });
+          this.synthetic('결제에 사용할 카드의 카드사를 선택해 주세요.', { id: target });
           break;
         case '$installmentIssuerPicker':
           this.synthetic('결제에 사용할 카드의 카드사를 선택해 주세요.', { id: target });

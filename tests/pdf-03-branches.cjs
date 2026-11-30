@@ -34,19 +34,24 @@ function startEdit(phoneSuffix) {
   return chat;
 }
 
-const cardInput = { 카드번호: '0000000000005678', 유효기간: '12/30', 생년월일: '900101' };
-const cmsInput = { 은행: '신한은행', 계좌번호: '000000006789', 생년월일: '900101' };
+const cardInput = { 카드번호: '0000000000005678', 유효기간: '1230', 생년월일: '900101' };
+const cmsInput = { 은행명: '신한은행', 계좌번호: '000000006789', 생년월일: '900101' };
 
 function startAuthorization(chat, account) {
   choose(chat, '직수 정수기 선택');
   assert.equal(choose(chat, '결제정보 변경').screen.id, 'applyNextMonth');
-  choose(chat, '결제정보 변경 진행');
+  const methods = choose(chat, '결제정보 변경 진행');
+  assert.deepEqual(Array.from(methods.actions, ({ label }) => label), ['카드', 'CMS']);
   if (account) {
-    choose(chat, '은행 계좌');
+    const form = choose(chat, 'CMS');
+    assert.equal(form.screen.id, 'S05');
+    assert.deepEqual(Array.from(form.fields, ({ label }) => label), ['은행명', '계좌번호', '생년월일']);
     return choose(chat, 'PASS 전자서명', cmsInput);
   }
-  choose(chat, '신용·체크카드');
-  choose(chat, '신한카드');
+  const form = choose(chat, '카드');
+  assert.equal(form.screen.id, 'S04');
+  assert.deepEqual(Array.from(form.fields, ({ label }) => label), ['카드번호', '유효기간', '생년월일']);
+  assert.equal(form.fields[1].placeholder, 'MMYY');
   return choose(chat, 'PASS 본인인증', cardInput);
 }
 

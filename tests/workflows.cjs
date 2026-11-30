@@ -286,14 +286,13 @@ test("billing links keep the authenticated contract and require separate authori
   };
 
   const change = openDetails();
-  assert.equal(change.choose("결제정보 변경").screen.id, "ordinaryPaymentDetails");
-  change.choose("결제정보 변경");
+  assert.equal(change.choose("결제정보 변경").screen.id, "applyNextMonth");
   change.choose("결제정보 변경 진행");
-  const edit = change.choose("은행 계좌");
+  const edit = change.choose("CMS");
   const items = (state) => Object.fromEntries(state.messages.at(-1).items.map(({ title, detail }) => [title, detail]));
   assert.equal(items(edit)["대상 계약"], "직수 정수기");
   assert.match(items(edit)["현재 결제수단"], /신한카드.*1234/);
-  const signature = change.choose("PASS 전자서명", { 은행: "신한은행", 계좌번호: "000000006789", 생년월일: "900101" });
+  const signature = change.choose("PASS 전자서명", { 은행명: "신한은행", 계좌번호: "000000006789", 생년월일: "900101" });
   assert.equal(signature.screen.id, "$auth");
   assert.ok(signature.actions.some(({ label }) => label === "전자서명 확인"));
   assert.match(items(signature)["등록할 결제수단"], /신한은행.*6789/);
@@ -318,13 +317,13 @@ test("air purifier billing reuses the selected contract and prioritizes older ar
     return chat;
   }
   const change = selectAir();
-  chooseAvailable(change, "결제정보 상세 조회");
+  const sourceDetail = chooseAvailable(change, "결제정보 상세 조회");
+  assert.match(sourceDetail.messages.at(-1).items.find(({ title }) => title === "공기청정기")?.detail, /ACL-1000/);
   const detail = chooseAvailable(change, "결제정보 변경");
   assert.equal(detail.scenario.no, 3);
-  assert.equal(detail.screen.id, "airPaymentDetails");
-  assert.match(detail.messages.at(-1).items.find(({ title }) => title === "공기청정기")?.detail, /ACL-1000/);
+  assert.equal(detail.screen.id, "applyThisMonthSingle");
+  assert.equal(detail.messages.at(-1).items.find(({ title }) => title === "대상 계약")?.detail, "공기청정기");
   assert.ok(detail.actions.every(({ label }) => label !== "PASS 본인인증"));
-  assert.equal(chooseAvailable(change, "결제정보 변경").screen.id, "applyThisMonthSingle");
   assert.equal(chooseAvailable(change, "결제정보 변경 진행").screen.id, "S03");
 
   const pay = selectAir();
