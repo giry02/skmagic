@@ -225,13 +225,21 @@
     }
   }
 
-  function appendGuidanceText(node, text, formatted = false) {
+  const recordWords = new RegExp([
+    String.raw`(?:\d{4}년[ \t]+)?\d{1,2}월[ \t]+\d{1,2}일(?:[ \t]*\([^\s()]+\))?`,
+    String.raw`\b\d{4}[./-]\d{1,2}[./-]\d{1,2}(?:[ \t]+\([^\s()]+\))?`,
+    String.raw`[+-]?\d[\d,]*(?:\.\d+)?[ \t]+(?:[만억][ \t]*)?원(?![가-힣])`,
+    String.raw`끝자리[ \t]+\d{2,6}(?!\d)`,
+    String.raw`\s+|\S+`,
+  ].join("|"), "gu");
+
+  function appendGuidanceText(node, text, { formatted = false, wordPattern = /\s+|\S+/gu } = {}) {
     const parts = formatted ? text.split(/(\*\*[^*\n]{1,180}\*\*)/g) : [text];
     let word;
     for (const part of parts) {
       const bold = formatted && part.length > 4 && part.startsWith("**") && part.endsWith("**");
       const content = bold ? part.slice(2, -2) : part;
-      for (const token of content.match(/\s+|\S+/gu) ?? []) {
+      for (const token of content.match(wordPattern) ?? []) {
         if (/^\s/u.test(token)) {
           node.append(token);
           word = undefined;
@@ -264,7 +272,9 @@
       group.setAttribute("aria-label", title);
       const heading = element("h3", "result-record-title");
       if (product) heading.append(productIcon(product));
-      heading.append(element("span", "", title));
+      const headingText = element("span");
+      appendGuidanceText(headingText, String(title));
+      heading.append(headingText);
       group.append(heading);
     }
     for (const item of items) {
@@ -274,10 +284,14 @@
         card.classList.add("has-card-art");
         card.append(art);
       }
-      if (item.title) card.append(element(title ? "h4" : "h3", "", item.title));
+      if (item.title) {
+        const label = element(title ? "h4" : "h3");
+        appendGuidanceText(label, String(item.title));
+        card.append(label);
+      }
       if (item.detail) {
         const detail = element("p");
-        appendGuidanceText(detail, String(item.detail));
+        appendGuidanceText(detail, String(item.detail), { wordPattern: recordWords });
         card.append(detail);
       }
       group.append(card);
@@ -305,7 +319,7 @@
     if (message.text) {
       const bubble = element("p", "bubble");
       if (user) bubble.textContent = message.text;
-      else appendGuidanceText(bubble, message.text, message.source === "api");
+      else appendGuidanceText(bubble, message.text, { formatted: message.source === "api" });
       content.append(bubble);
       const sentAt = message.sentAt || messageTime(message);
       const time = element("time", "turn-time", chatTime.format(sentAt));

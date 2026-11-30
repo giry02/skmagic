@@ -499,6 +499,7 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
 .result-cards { display: grid; gap: 6px; }
 .result-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
 .result-card :is(h3, h4) { margin: 0 0 3px; font-size: 13px; line-height: 1.4; }
+.result-card :is(h3, h4) .guidance-word { max-width: none; white-space: nowrap; }
 .result-card p { color: var(--ink); font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
 .result-card .card-art { display: block; width: 100%; max-height: 100px; margin-bottom: 7px; object-fit: contain; }
 .result-card.has-card-art { background: var(--white); }
@@ -522,9 +523,11 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
   font-size: 15px;
   line-height: 1.4;
 }
+.result-record-title > span { min-width: 0; }
+.result-records-compact { container-type: inline-size; }
 .result-records-compact .result-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 2.4fr);
   align-items: baseline;
   gap: 12px;
   padding: 9px 0;
@@ -532,6 +535,9 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
 .result-records-compact .result-card :is(h3, h4) { margin: 0; color: var(--muted); font-weight: 400; }
 .result-records .result-card:not(:has(p)) :is(h3, h4),
 .result-records .result-card p:first-child { grid-column: 1 / -1; }
+@container (max-width: 260px) {
+  .result-records-compact .result-card { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
+}
 .result-records:not(.result-records-compact) .result-card { padding-inline: 0; }
 .card-detail-links { display: flex; flex-wrap: wrap; gap: 7px; }
 .card-detail-link {

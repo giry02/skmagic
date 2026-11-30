@@ -507,6 +507,7 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
 .result-cards { display: grid; gap: 6px; }
 .result-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
 .result-card :is(h3, h4) { margin: 0 0 3px; font-size: 13px; line-height: 1.4; }
+.result-card :is(h3, h4) .guidance-word { max-width: none; white-space: nowrap; }
 .result-card p { color: var(--ink); font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
 .result-card .card-art { display: block; width: 100%; max-height: 100px; margin-bottom: 7px; object-fit: contain; }
 .result-card.has-card-art { background: var(--white); }
@@ -530,9 +531,11 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
   font-size: 15px;
   line-height: 1.4;
 }
+.result-record-title > span { min-width: 0; }
+.result-records-compact { container-type: inline-size; }
 .result-records-compact .result-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 2.4fr);
   align-items: baseline;
   gap: 12px;
   padding: 9px 0;
@@ -540,6 +543,9 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
 .result-records-compact .result-card :is(h3, h4) { margin: 0; color: var(--muted); font-weight: 400; }
 .result-records .result-card:not(:has(p)) :is(h3, h4),
 .result-records .result-card p:first-child { grid-column: 1 / -1; }
+@container (max-width: 260px) {
+  .result-records-compact .result-card { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
+}
 .result-records:not(.result-records-compact) .result-card { padding-inline: 0; }
 .card-detail-links { display: flex; flex-wrap: wrap; gap: 7px; }
 .card-detail-link {
@@ -7687,13 +7693,21 @@ window.SKIX_PARTNER_CARDS = [
     }
   }
 
-  function appendGuidanceText(node, text, formatted = false) {
+  const recordWords = new RegExp([
+    String.raw`(?:\d{4}년[ \t]+)?\d{1,2}월[ \t]+\d{1,2}일(?:[ \t]*\([^\s()]+\))?`,
+    String.raw`\b\d{4}[./-]\d{1,2}[./-]\d{1,2}(?:[ \t]+\([^\s()]+\))?`,
+    String.raw`[+-]?\d[\d,]*(?:\.\d+)?[ \t]+(?:[만억][ \t]*)?원(?![가-힣])`,
+    String.raw`끝자리[ \t]+\d{2,6}(?!\d)`,
+    String.raw`\s+|\S+`,
+  ].join("|"), "gu");
+
+  function appendGuidanceText(node, text, { formatted = false, wordPattern = /\s+|\S+/gu } = {}) {
     const parts = formatted ? text.split(/(\*\*[^*\n]{1,180}\*\*)/g) : [text];
     let word;
     for (const part of parts) {
       const bold = formatted && part.length > 4 && part.startsWith("**") && part.endsWith("**");
       const content = bold ? part.slice(2, -2) : part;
-      for (const token of content.match(/\s+|\S+/gu) ?? []) {
+      for (const token of content.match(wordPattern) ?? []) {
         if (/^\s/u.test(token)) {
           node.append(token);
           word = undefined;
@@ -7726,7 +7740,9 @@ window.SKIX_PARTNER_CARDS = [
       group.setAttribute("aria-label", title);
       const heading = element("h3", "result-record-title");
       if (product) heading.append(productIcon(product));
-      heading.append(element("span", "", title));
+      const headingText = element("span");
+      appendGuidanceText(headingText, String(title));
+      heading.append(headingText);
       group.append(heading);
     }
     for (const item of items) {
@@ -7736,10 +7752,14 @@ window.SKIX_PARTNER_CARDS = [
         card.classList.add("has-card-art");
         card.append(art);
       }
-      if (item.title) card.append(element(title ? "h4" : "h3", "", item.title));
+      if (item.title) {
+        const label = element(title ? "h4" : "h3");
+        appendGuidanceText(label, String(item.title));
+        card.append(label);
+      }
       if (item.detail) {
         const detail = element("p");
-        appendGuidanceText(detail, String(item.detail));
+        appendGuidanceText(detail, String(item.detail), { wordPattern: recordWords });
         card.append(detail);
       }
       group.append(card);
@@ -7767,7 +7787,7 @@ window.SKIX_PARTNER_CARDS = [
     if (message.text) {
       const bubble = element("p", "bubble");
       if (user) bubble.textContent = message.text;
-      else appendGuidanceText(bubble, message.text, message.source === "api");
+      else appendGuidanceText(bubble, message.text, { formatted: message.source === "api" });
       content.append(bubble);
       const sentAt = message.sentAt || messageTime(message);
       const time = element("time", "turn-time", chatTime.format(sentAt));
