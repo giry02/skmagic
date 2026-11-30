@@ -48,7 +48,7 @@
     { id: 4, label: "4차", phase: "별도 검토", note: "별도 검토" },
   ].filter(({ id }) => !phaseOne || id === 1);
   const recordPickers = new Map([
-    [["1:S02", "2:S02", "3:changeContract", "4:chargeContract", "5:arrearsContract", "7:S02", "7:S04", "10:S03"], ["contract", "계약 선택"]],
+    [["1:S02", "1:monthlyPaymentList", "2:S02", "3:changeContract", "4:chargeContract", "5:arrearsContract", "7:S02", "7:S04", "10:S03"], ["contract", "계약 선택"]],
     [["13:S02", "14:S01", "15:S02", "34:visitList"], ["appointment", "방문 접수 선택"]],
     [["16:S02", "17:S02", "38:orderSelect", "46:virtualRefundOrder", "46:cardRefundOrder"], ["order", "배송·설치 주문 선택"]],
   ].flatMap(([keys, picker]) => keys.map((key) => [key, picker])));

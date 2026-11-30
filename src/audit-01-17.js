@@ -85,18 +85,30 @@
     1: {
       screens: {
         S01: { actions: [['PASS 본인인증', 'exampleLookup']], auth: { failure: 'S08' } },
-        S02: { actions: [['직수 정수기 선택', 'paymentPurpose'], ['공기청정기 선택', 'airPaymentPurpose']] },
+        S02: { actions: [
+          ['직수 정수기 선택', 'paymentPurpose'], ['공기청정기 선택', 'airPaymentPurpose'], ['당월 납부 결과 조회', 'monthlyPaymentList']
+        ] },
         S03: {
           actionMenu: paymentDetailMenu,
-          items: waterDetails('0원', paymentDay >= 25),
+          items: waterDetails(),
           addActions: [['당월 납부 결과 확인', 'waterPaymentStatus'], ['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'S02']]
         },
         S04: {
-          actions: [['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']],
+          actions: [['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'monthlyPaymentList'], ['다른 문의', '$menu']],
           items: paidResultItems(waterPayment)
         },
-        S05: { actions: [...paymentStatus, ['다른 계약 확인', 'S02']], items: paymentSchedule },
-        S06: { actions: [...paymentStatus, ['다른 계약 확인', 'S02']], items: paymentSchedule },
+        S05: {
+          message: '결제일이 지났지만 이번 달 요금의 납부가 확인되지 않았어요. 자세한 결제 결과는 상담사에게 확인할 수 있어요.',
+          actions: [...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']],
+          items: [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'),
+            ...paymentSchedule]
+        },
+        S06: {
+          message: '오늘은 결제일이에요. 이번 달 요금을 이미 납부하셨다면 결제내역이 시스템에 아직 반영되지 않았을 수 있어요.',
+          actions: [...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']],
+          items: [item('납부 대상', '정수기 멤버십 · WPU-2000'), item('당월 납부 상태', '납부 미완료'),
+            item('이체·결제 예정일', `매월 ${paymentDay}일`)]
+        },
         S07: paymentUnavailable('S01'),
         S08: { actions: [['PASS 본인인증', 'exampleLookup']], auth: { failure: 'S09' } },
         exampleLookup: resolved('S02'),
@@ -111,10 +123,21 @@
           actionMenu: paymentDetailMenu
         },
         airPaymentStatus: resolved('@5'),
-        waterPaymentStatus: resolved(paymentDay < 25 ? 'paymentBefore' : 'S04'),
+        waterPaymentStatus: resolved('S04'),
+        monthlyPaymentList: choice('당월 납부 결과를 확인할 계약을 선택해 주세요.', [
+          ['직수 정수기 선택', 'waterPaymentStatus'], ['공기청정기 선택', 'airPaymentStatus'],
+          ['정수기 멤버십 선택', 'S06'], ['전기레인지 선택', paymentDay < 25 ? 'paymentBefore' : paymentDay === 25 ? 'electricPaymentToday' : 'S05']
+        ], [
+          item('직수 정수기', 'WPU-1000 · 문래동 · 납부 완료'),
+          item('공기청정기', 'ACL-1000 · 문래동 · 납부 미완료'), item('정수기 멤버십', 'WPU-2000 · 문래동 · 납부 미완료'),
+          item('전기레인지', 'ERA-1000 · 문래동 · 납부 미완료')
+        ]),
+        electricPaymentToday: result('오늘은 결제일이에요. 이미 납부하셨다면 아직 시스템에 반영되지 않았을 수 있어요.', [
+          ...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']
+        ], [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'), ...paymentSchedule]),
         paymentBefore: result('아직 이번 달 결제일 전이라 당월 요금이 납부되지 않았어요.', [
-          ['다른 계약 확인', 'S02'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
-        ], paymentSchedule)
+          ['다른 계약 확인', 'monthlyPaymentList'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
+        ], [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'), ...paymentSchedule])
       }
     },
     2: {
@@ -127,14 +150,15 @@
         },
         S03: {
           addActions: [['다른 계약 확인', 'S02']],
-          items: [...waterDetails('0원', paymentDay >= 25), ...(paymentDay >= 25 ? paidResultItems(waterPayment) : [])]
+          items: waterDetails()
         },
         S04: { message: '선택하신 공기청정기의 구독료와 지난달까지의 미납금이에요.', addActions: [['다른 계약 확인', 'S02']], items: airDetails() },
         membershipDetails: result('선택하신 정수기 멤버십의 이용 요금이에요.', [
-          ['다른 계약 확인', 'S02'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
+          ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'S02'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
         ], [item('정수기 멤버십', '제품코드 WPU-2000\n사용자 주소 서울 영등포구 문래동'),
-          item('결제정보', '신용카드 자동납부\n신한카드 · ••••-••••-••••-1234\n매월 25일'),
-          item('멤버십료', '월 16,900원'), item('미납금(당월 미포함)', '0원')]),
+          item('결제정보', `신용카드 자동납부\n신한카드 · ••••-••••-••••-1234\n매월 ${paymentDay}일`),
+          item('계약기간', '계약일 2025.11.01\n계약종료일 2030.10.31\n의무사용기간 36개월\n전체계약기간 60개월\n사용개월수 13개월'),
+          item('멤버십료', '월 16,900원'), item('미납금(당월 미포함)', '0원'), item('당월 요금 납부 여부', '납부 미완료')]),
         S05: paymentUnavailable('S01'),
         S06: { actions: [['PASS 본인인증', 'exampleLookup']], auth: { failure: 'lookupRetryExhausted' } },
         lookupRetryExhausted: handoff('계약자 본인 확인을 완료하지 못했어요. 상담사를 통해 확인해 주세요.', [['상담사 연결', '$handoff']]),
@@ -146,19 +170,19 @@
         S01: { actions: [['PASS 본인인증', 'changeContract']], auth: { failure: 'S07' } },
         S02: {
           message: '결제정보를 변경하면 동일한 묶음 번호의 상품 전체에 적용돼요. 결제정보를 일괄 변경하시겠어요?',
-          actions: [['일괄 변경', 'S03'], ['아니오 · 상담사 연결', '$handoff'], ['다른 계약 확인', 'changeContract']]
+          actions: [['일괄 변경', 'S03'], ['아니오', '$handoff']]
         },
         S03: { message: '등록할 납부수단을 선택해 주세요. 본인 명의의 결제수단만 등록할 수 있어요.' },
         S04: { fields: cardFields },
         S05: { fields: transferFields },
         S08: {
           message: '신청하신 정보로 결제수단 변경을 처리했어요.',
-          actions: [['다른 계약 변경', 'changeContract'], ['다른 문의', '$menu']]
+          actions: [['다른 계약 보기', 'changeContract'], ['추가 문의', '$menu'], ['상담 종료', '$finish']]
         },
         changeContract: {
           ...choice('변경할 계약을 선택해 주세요.', [
             ['직수 정수기 선택', 'ordinaryPaymentDetails'], ['공기청정기 선택', 'airPaymentDetails'],
-            ['정수기·공기청정기 묶음 선택', 'bundlePaymentDetails'], ['비데 선택', 'naverContract']
+            ['정수기·공기청정기 묶음 선택', 'bundlePaymentDetails'], ['비데 선택', 'naverPaymentDetails']
           ], [
             item('직수 정수기', 'WPU-1000 · 개별 결제 · 신한카드'),
             item('공기청정기', 'ACL-1000 · 개별 결제 · KB국민은행'),
@@ -168,22 +192,34 @@
           singleContract: { action: ['식기세척기 선택', 'dishwasherPaymentDetails'], item: item('식기세척기', 'DWA-1000 · 개별 결제 · KB국민은행') }
         },
         ordinaryPaymentDetails: result('직수 정수기에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', paymentDay >= 25 ? 'applyNextMonth' : 'applyThisMonthSingle'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
-        ], waterDetails('0원', paymentDay >= 25)),
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+        ], waterDetails('0원', true)),
         changeNotFound: paymentUnavailable('S01'),
         airPaymentDetails: result('선택하신 공기청정기에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', 'applyThisMonthSingle'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
         ], airDetails()),
         dishwasherPaymentDetails: result('선택하신 식기세척기에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', 'applyThisMonthSingle'], ['다른 계약 확인', 'changeContract']
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
         ], dishwasherDetails()),
+        membershipPaymentDetails: result('선택하신 정수기 멤버십의 결제정보예요.', [
+          ['결제정보 변경', '$paymentEditEligibility'], ['다른 계약 확인', 'changeContract']
+        ], contractedProduct('정수기 멤버십', 'WPU-2000', '신용카드 자동납부', '신한카드 · ••••-••••-••••-1234', '2025.11.01', '2030.10.31', 13, '16,900원', '0원', false)),
+        electricPaymentDetails: result('선택하신 전기레인지의 결제정보예요.', [
+          ['결제정보 변경', '$paymentEditEligibility'], ['다른 계약 확인', 'changeContract']
+        ], contractedProduct('전기레인지', 'ERA-1000', '계좌 자동이체', 'KB국민은행 · ••••-••••-4321', '2025.10.01', '2030.09.30', 13, '24,900원', '0원', false)),
         bundlePaymentDetails: result('묶음 계약에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', 'applyThisMonth'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
         ], [...airDetails(), item('결제 적용 범위', '같은 묶음 번호의 상품 전체')]),
+        naverPaymentDetails: result('선택하신 비데에 등록된 결제정보예요.', [
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+        ], contractedProduct('비데', 'BID-1000', '네이버페이 정기결제', '네이버페이', '2025.08.01', '2030.07.31', 15, '16,900원', '33,800원', false)),
         applyNextMonth: choice('이번 달 요금을 이미 납부하셔서 다음 달부터 변경한 결제정보로 결제돼요.', [
           ['결제정보 변경 진행', 'S03'], ['다른 계약 확인', 'changeContract']
         ]),
         applyThisMonth: choice(currentMonthApplication, [
+          ['결제정보 변경 진행', 'S02'], ['다른 계약 확인', 'changeContract']
+        ]),
+        applyNextMonthBundle: choice('이번 달 요금을 이미 납부하셔서 다음 달부터 변경한 결제정보로 결제돼요.', [
           ['결제정보 변경 진행', 'S02'], ['다른 계약 확인', 'changeContract']
         ]),
         applyThisMonthSingle: choice(currentMonthApplication, [
@@ -192,7 +228,13 @@
         naverArrearsApplication: choice(currentMonthApplication, [
           ['결제정보 변경 진행', 'S03'], ['다른 계약 확인', 'changeContract']
         ], [item('대상 계약', '매트리스 · MAT-2000 · 네이버 구독')]),
-        naverContract: result('네이버에서 구독한 계약의 결제정보는 네이버에서 변경하실 수 있어요.', [['다른 계약 확인', 'changeContract'], ...close])
+        naverContract: result('네이버에서 구독한 계약의 결제정보는 네이버에서 변경하실 수 있어요.', [['추가 문의', '$menu'], ['상담 종료', '$finish']]),
+        paymentEditLookupFailure: notice('결제정보를 불러오는 중 문제가 생겼어요. 처음부터 다시 확인하거나 상담사에게 문의해 주세요.', [
+          ['처음으로', 'S01'], ['상담사 연결', '$handoff']
+        ]),
+        paymentEditSaveFailure: notice('결제수단을 변경하지 못했어요. 기존 결제수단이 그대로 유지돼요.', [
+          ['처음으로', 'S01'], ['상담사 연결', '$handoff']
+        ])
       }
     },
     4: {
@@ -213,14 +255,25 @@
         S09: { actions: [['다른 계약 보기', 'chargeContract'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']] },
         chargeContract: {
           ...choice('납부할 계약을 선택해 주세요.', [
-            ['직수 정수기 선택', 'chargeDetails'], ['공기청정기 선택', 'paymentScope'], ['비데 선택', 'chargePaid'], ['매트리스 선택', 'naverPayment']
+            ['직수 정수기 선택', 'chargeDetails'], ['공기청정기 선택', 'airChargeDetails'], ['비데 선택', 'chargePaid'], ['매트리스 선택', 'naverChargeDetails']
           ], [item('직수 정수기', 'WPU-1000 · 문래동 · 월 29,900원'), item('공기청정기', 'ACL-1000 · 문래동 · 월 19,900원'),
             item('비데', 'BID-1000 · 문래동 · 당월 납부 완료'), item('매트리스', 'MAT-1000 · 문래동 · 네이버 구독')]),
-          singleContract: { action: ['전기레인지 선택', 'chargeOtherPayer'], item: item('전기레인지', 'ERA-1000 · 문래동 · 당월 24,900원') }
+          singleContract: { action: ['전기레인지 선택', 'electricChargeDetails'], item: item('전기레인지', 'ERA-1000 · 문래동 · 당월 24,900원') }
         },
         chargeDetails: result('직수 정수기의 이번 달 요금이 아직 납부되지 않았어요.', [
           ['요금 납부', 'S02'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
         ], waterDetails('0원', false)),
+        airChargeDetails: result('선택하신 공기청정기 계약의 이번 달 요금과 지난 미납요금이에요.', [
+          ['요금 납부', 'paymentScope'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
+        ], airDetails()),
+        electricChargeDetails: result('선택하신 전기레인지 계약의 이번 달 요금이에요.', [
+          ['요금 납부', 'chargeOtherPayer'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
+        ], [item('전기레인지', '제품코드 ERA-1000\n사용자 주소 서울 영등포구 문래동'),
+          item('당월 요금', '24,900원'), item('미납금(당월 미포함)', '0원'), item('당월 요금 납부 여부', '납부 미완료')]),
+        naverChargeDetails: result('선택하신 네이버 구독 계약의 요금 정보를 확인해 주세요.', [
+          ['요금 납부', 'naverPayment'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
+        ], [item('매트리스', '제품코드 MAT-1000\n사용자 주소 서울 영등포구 문래동'),
+          item('납부 수단', '네이버 구독'), item('당월 요금 납부 여부', '납부 미완료'), item('미납 회차', '2회')]),
         paymentScope: choice('공기청정기의 지난 미납요금과 이번 달 요금이 남아 있어요. 납부할 범위를 선택해 주세요.', [
           ['미납요금만 납부', 'chargePast'], ['미납요금과 당월 요금 납부', 'chargeCombined'], ['다른 계약 확인', 'chargeContract']
         ], [item('미납요금만 납부', '59,700원'), item('미납요금과 당월 요금 납부', '79,600원')]),
@@ -262,7 +315,7 @@
         S09: { actions: [['다른 계약 보기', 'arrearsContract'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']] },
         arrearsContract: {
           ...choice('미납요금을 조회할 계약을 선택해 주세요.', [
-            ['직수 정수기 선택', 'S02'], ['공기청정기 선택', 'airArrears'], ['비데 선택', 'S03'], ['매트리스 선택', 'naverPayment']
+            ['직수 정수기 선택', 'S02'], ['공기청정기 선택', 'airArrears'], ['비데 선택', 'S03'], ['매트리스 선택', 'naverArrearsDetails']
           ], [item('직수 정수기', 'WPU-1000 · 문래동 · 29,900원 (당월 미포함)'),
             item('공기청정기', 'ACL-1000 · 문래동 · 59,700원 (당월 미포함)'), item('비데', 'BID-1000 · 문래동 · 0원 (당월 미포함)'),
             item('매트리스', 'MAT-2000 · 문래동 · 네이버 구독')]),
@@ -274,6 +327,12 @@
         dishwasherArrears: result('식기세척기의 지난달까지 미납요금을 확인했어요.', [
           ['미납금 납부', 'registeredAccountArrears'], ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract']
         ], [...dishwasherDetails(), item('미납 회차', '1회')]),
+        electricArrearsClear: result('선택하신 전기레인지 계약에는 지난달까지 미납한 요금이 없어요.', [
+          ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract'], ['다른 문의', '$menu']
+        ], [item('조회 대상', '전기레인지 · ERA-1000'), item('미납금(당월 미포함)', '0원')]),
+        membershipArrearsClear: result('선택하신 정수기 멤버십에는 지난달까지 미납한 요금이 없어요.', [
+          ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract'], ['다른 문의', '$menu']
+        ], [item('조회 대상', '정수기 멤버십 · WPU-2000'), item('미납금(당월 미포함)', '0원')]),
         registeredAccountArrears: {
           ...choice('계약의 지난 미납요금 전체를 납부해요. ' + invoiceWarning,
             choosePayment('$savedPicker', 'invoiceReceiptMethods'), [item('납부 금액', '[납부 금액]')]),
@@ -281,6 +340,13 @@
         },
         highArrearsPayment: { ...choice('계약의 지난 미납요금 전체를 납부해요. ' + invoiceWarning, choosePayment('otherPayer', 'receiptPaymentMethods'), [item('납부 금액', '[납부 금액]')]), paymentAmount: 59700 },
         otherPayer: choice('등록된 결제수단은 다른 분 명의예요. 가상계좌로 입금하거나 상담사를 통해 납부 방법을 확인해 주세요.', [['가상계좌', 'receiptVirtual'], ['상담사 연결', '$handoff']]),
+        naverArrearsDetails: {
+          ...result('선택하신 네이버 구독 계약의 지난달까지 미납 내역이에요.', [
+            ['미납금 납부', 'naverPayment'], ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract']
+          ], [item('매트리스', '제품코드 MAT-2000\n사용자 주소 서울 영등포구 문래동'),
+            item('납부 수단', '네이버 구독'), item('미납 회차', '3회'), item('미납금(당월 미포함)', '미납요금 있음')]),
+          naverRegistrationRequired: true
+        },
         naverPayment: platformPayment('arrearsContract', 3),
         arrearsNotFound: paymentUnavailable('S01'),
         oneTimeMethods: paymentMethods('personalTransferReceipt', 'personalVirtualReceipt'),
@@ -297,8 +363,16 @@
     7: {
       screens: {
         S01: { actions: [['PASS 본인인증', 'S02']], auth: { failure: 'S08' } },
-        S02: { items: [item('직수 정수기', 'WPU-1000 · 문래동 · 신한카드')] },
-        S03: { items: waterDetails().map((entry) => ({ ...entry, detail: entry.detail.replace('당월 미포함', '당일 미포함') })), addActions: [['결제정보 변경', '@3'], ['다른 문의', '$menu']] },
+        S02: { actions: [['직수 정수기 선택', '$contractPurpose'], ['공기청정기 선택', 'airContractPeriod'], ['위약금 조회', 'S04']],
+          items: [item('직수 정수기', 'WPU-1000 · 문래동 · 신한카드'), item('공기청정기', 'ACL-1000 · 문래동 · KB국민은행')] },
+        S03: { items: waterDetails().map((entry) => ({ ...entry, detail: entry.detail.replace('당월 미포함', '당일 미포함') })),
+          actions: [['결제정보 변경', '@3'], ['위약금 조회', 'S05'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']] },
+        airContractPeriod: result('선택하신 공기청정기 계약의 이용 기간이에요.', [
+          ['결제정보 변경', '@3'], ['위약금 조회', 'crossPackageEstimate'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']
+        ], airDetails().map((entry) => ({ ...entry, detail: entry.detail.replace('당월 미포함', '당일 미포함') }))),
+        selectedPenaltyUnavailable: handoff('선택하신 계약의 해약금 산정 정보를 확인하기 어려워요. 상담사를 통해 확인해 주세요.', [
+          ['상담사 연결', '$handoff'], ['다른 계약 확인', 'S04']
+        ]),
         S04: {
           actions: [['직수 정수기 선택', 'S05'], ['비데 선택', 'packageEstimate'], ['공기청정기 선택', 'crossPackageEstimate'], ['매트리스 선택', 'S07']],
           items: [item('직수 정수기', 'WPU-1000 · 개별 계약'), item('비데', 'BID-1000 · 패키지 할인'), item('공기청정기', 'ACL-1000 · 크로스 패키지 할인'), item('매트리스', 'MT-1000 · 패키지 유형 중복')]
@@ -349,9 +423,9 @@
   const unrestrictedService = [['다른 분리·재설치 접수', '@8'], ['고장 상담', '@11'], ['추가 문의', '$menu']];
   const moveDate = (label, sample) => ({ label, placeholder: '방문 날짜 선택', type: 'date', sample });
   const visitPhone = { label: '서비스 당일 연락받으실 휴대폰 번호', placeholder: '휴대폰 번호', type: 'tel', sample: '010-0000-1234' };
-  const verifiedServiceRule = (target, suffixes) => ({
+  const verifiedServiceRule = (target, suffixes, includePrimary = true) => ({
     target, fields: ['이름', '휴대폰 번호'], all: true, match: '',
-    patterns: { 이름: '^김매직$', '휴대폰 번호': '^0100000(?:1234|' + suffixes + ')$' }
+    patterns: { 이름: '^김매직$', '휴대폰 번호': '^0100000(?:' + (includePrimary ? '1234|' : '') + suffixes + ')$' }
   });
   const verifiedVisitRule = (target) => verifiedServiceRule(target, '0001|0007|0008|0009|0011');
   const verifiedDeliveryRule = (target) => verifiedServiceRule(target, '0001|0003|0004|0006|0007|0009|0011');
@@ -381,11 +455,10 @@
     const addressPrompt = isSplit
       ? '분리할 주소와 방문 당일 연락받으실 번호를 입력해 주세요.'
       : '새로 설치할 주소와 방문 당일에 연락받을 번호를 입력해 주세요.';
-    const moveEligibility = [
-      { target: 'moveMultipleCustomers', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-      { target: 'S07', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' }
-    ];
-    const duplicateVisit = { fields: ['휴대폰 번호'], match: '^010-?0000-?0004$' };
+    const moveEligibility = [verifiedServiceRule('moveMultipleCustomers', '0002', false), verifiedServiceRule('S07', '0003', false)];
+    const duplicateMove = (target) => ({ target, fields: ['이름', '휴대폰 번호', '제품명 또는 모델명', '주소'], all: true, match: '',
+      patterns: { 이름: '^김매직$', '휴대폰 번호': '^01000000004$',
+        '제품명 또는 모델명': '^(?:비데(?:\\s*[·-]?\\s*BID-1000)?|BID-1000)$', '주소': '^(?:서울(?:특별시)?\\s*)?영등포구\\s*문래동$' } });
     const alternateOwner = { fields: ['휴대폰 번호'], match: '^010-?0000-?0006$' };
     const consent = (target, confirmed) => choice('접수하신 제품의 사용자와 계약자가 같아요. 계약자 주소도 함께 변경할까요?', [['네', confirmed], ['아니오', target]]);
     const splitAuth = {
@@ -396,9 +469,8 @@
       screens: {
         S01: { actions: [[service + ' 접수', 'phoneInput'], ['분리·재설치 접수', 'pairAuth']] },
         phoneConfirm: { auth: { success: 'moveLookup', failure: 'S08' } },
-        moveLookup: { resolve: { default: 'S02', rules: [
-          { target: isSplit ? 'customMoveProduct' : '$usePriorReinstallLookup', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          ...moveEligibility
+        moveLookup: { resolve: { default: isSplit ? 'customMoveProduct' : '$usePriorReinstallLookup', rules: [
+          ...moveEligibility, verifiedServiceRule('S02', '0004|0006')
         ] } },
         moveMultipleCustomers: handoff('같은 연락처로 여러 고객번호가 확인됐어요. 상담사가 접수할 제품을 확인해 드려요.'),
         S02: {
@@ -419,7 +491,7 @@
           actions: [['주소 검색', '$address'], ['예약 가능일자 확인', 'moveAddressCheck']]
         },
         moveAddressCheck: { resolve: { default: 'moveAddressPass', rules: [
-          { ...unsupportedAddress, target: 'moveAddressUnavailable' }, { ...duplicateVisit, target: 'S03' }
+          { ...unsupportedAddress, target: 'moveAddressUnavailable' }
         ] } },
         moveAddressUnavailable: visitUnavailable('S04'),
         moveAddressPass: { ...choice('구독 제품의 새 방문 주소를 확인하려면 PASS 인증이 필요해요.', [
@@ -443,8 +515,11 @@
         customMoveDate: field('이사 예정일을 입력해 주세요.', [moveDate('이사 예정일', '2026-11-30')], [['다음', 'customMoveAddress'], ['뒤로', 'customMoveStatus']], { advanceOnSubmit: true }),
         customMoveAddress: field(addressPrompt, ['address', visitPhone], [['주소 검색', '$address'], ['예약 가능일자 확인', 'customAddressCheck']], { lookupOnSubmit: true }),
         customAddressCheck: { resolve: { default: isSplit ? 'S05' : '$checkCustomReinstallEquipment', rules: [
-          { ...unsupportedAddress, target: 'customAddressUnavailable' }
+          { ...unsupportedAddress, target: 'customAddressUnavailable' }, duplicateMove('$singleMoveDuplicate')
         ] } },
+        customMoveDuplicate: choice('같은 제품과 주소로 이미 접수한 방문이 있어요. 접수 내역을 보거나 새로 접수할 수 있어요.', [
+          ['접수내역 보기', '@13'], ['새로 접수하기', isSplit ? 'S05' : '$checkCustomReinstallEquipment'], ['상담사 연결', '$handoff']
+        ]),
         customAddressUnavailable: visitUnavailable('customMoveAddress'),
         S05: {
           message: (isSplit ? '이사 예정일 전날까지 방문할 수 있는 날짜를 선택해 주세요.' : '새 주소에서 재설치할 수 있는 날짜를 선택해 주세요.') +
@@ -459,7 +534,7 @@
           : choice('재설치할 새 주소와 희망일을 확인해 주세요.', [['주소 입력', 'S04']]),
         ...(isSplit && {
           registeredAddress: field('등록된 주소로 방문할 때 연락받으실 번호를 입력해 주세요.', [visitPhone], [['예약 가능일자 확인', 'registeredMoveCheck']], { lookupOnSubmit: true }),
-          registeredMoveCheck: { resolve: { default: 'S05', rules: [{ ...duplicateVisit, target: 'registeredMoveDuplicate' }] } },
+          registeredMoveCheck: { resolve: { default: 'S05' } },
           registeredMoveDuplicate: choice('같은 제품과 주소로 이미 접수한 방문이 있어요. 접수 내역을 보거나 새로 접수할 수 있어요.', [
             ['접수내역 보기', '@13'], ['새로 접수하기', 'S05'], ['상담사 연결', '$handoff']
           ], [item('접수번호', 'ES-261125-002'), item('방문 예정일', '11월 30일(월)')])
@@ -476,7 +551,7 @@
           'product', 'address', visitPhone
         ], [['주소 검색', '$address'], ['예약 가능일자 확인', '$checkMoveServiceProduct'], ['뒤로', 'pairMoveStatus']], { lookupOnSubmit: true }),
         pairSplitCheck: { resolve: { default: 'pairSplitSchedule', rules: [
-          { ...unsupportedAddress, target: 'pairSplitUnavailable' }, { ...duplicateVisit, target: 'pairDuplicate' }
+          { ...unsupportedAddress, target: 'pairSplitUnavailable' }, duplicateMove('$pairedMoveDuplicate')
         ] } },
         pairSplitUnavailable: visitUnavailable('pairSplitAddress'),
         pairDuplicate: choice('같은 제품과 주소로 이미 접수한 분리 방문이 있어요. 새로 분리와 재설치를 접수할까요?', [
@@ -534,7 +609,7 @@
           ['명의변경 신청방법 문의', 'S02'], ['명의변경 신청', 'S01'], ['신청 상태 조회', 'transferStatusAuth'], ['신청 취소', 'transferCancelAuth']
         ]),
         S02: {
-          message: '명의변경은 현재 계약자가 직접 신청해 주세요. 새 계약자의 성함과 연락처가 필요해요. 개인은 생년월일, 개인사업자는 사업자번호도 준비해 주세요. 구독료가 청구됐거나 미납 요금이 있으면 먼저 요금을 납부해 주세요.',
+          message: '명의변경은 현재 계약자가 직접 신청해 주세요. 새 계약자의 성함과 연락처, 개인의 생년월일 또는 개인사업자의 사업자등록번호가 필요해요. 청구된 구독료와 미납 요금은 먼저 납부해 주세요. 새 계약자가 만 19세 미만이거나 신용 확인에서 제한이 있거나, 개인사업자가 휴업·폐업 중이면 신청하기 어려워요.',
           actions: [['명의변경 신청 서류', 'transferDocuments'], ['명의변경 신청하기', 'S01'], ['다른 문의', '$menu']]
         },
         S04: {
@@ -569,11 +644,27 @@
           { target: 'S05', fields: ['계약번호'], match: '^CT-250601-003$' },
           { target: 'platformOrder', fields: ['계약번호'], match: '^CT-250601-004$' },
           { target: 'transferPrepaid', fields: ['계약번호'], match: '^CT-250601-005$' },
-          { target: 'transferCrossPackage', fields: ['계약번호'], match: '^CT-250601-006$' }
+          { target: 'transferCrossPackage', fields: ['계약번호'], match: '^CT-250601-006$' },
+          { target: 'transferEligibilityNotConfirmed', fields: ['계약번호'], match: '^CT-250601-007$' },
+          { target: 'transferAssistedDetails', fields: ['계약번호'], match: '^CT-250601-008$' }
         ] } },
         transferContractUnavailable: notice('입력하신 번호와 일치하는 명의변경 대상 계약을 찾지 못했어요.', [
           ['계약번호 다시 입력', 'transferContractNumber'], ['다른 계약 선택', 'S03'], ['상담사 연결', '$handoff']
         ]),
+        transferEligibilityNotConfirmed: {
+          ...handoff('이 계약은 챗봇에서 명의변경 신청을 이어가기 어려워요. 상담사가 신청 가능 여부를 확인해 드려요.', [
+            ['상담사 연결', '$handoff'], ['다른 계약 선택', 'S03']
+          ]), items: [item('대상 계약', '공기청정기 · ACL-2000')]
+        },
+        transferAssistedDetails: choice('이 계약의 명의변경은 현재 계약자에게 후속 절차를 안내하는 방식으로 진행해요. 명의를 받으실 분의 유형을 선택해 주세요.', [
+          ['개인', 'transferAssistedConfirm'], ['개인사업자', 'transferAssistedConfirm'], ['다른 계약 선택', 'S03']
+        ], [item('대상 계약', '식기세척기 · DWA-2000')]),
+        transferAssistedConfirm: choice('이 계약의 명의변경 접수를 요청할까요? 접수 후 현재 계약자 알림톡에서 후속 절차를 확인하는 방식이에요.', [
+          ['명의변경 접수 요청', 'transferAssistedReceived'], ['뒤로', 'transferAssistedDetails']
+        ], [item('대상 계약', '식기세척기 · DWA-2000'), item('후속 안내 대상', '현재 계약자')]),
+        transferAssistedReceived: result('명의변경 접수 요청 내용을 확인했어요. 후속 절차 안내는 현재 계약자에게 전달되는 방식이에요.', [
+          ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
+        ], [item('대상 계약', '식기세척기 · DWA-2000'), item('후속 안내 대상', '현재 계약자'), item('전달 방법', '알림톡')]),
         S05: {
           message: '패키지 할인 계약은 일부 제품만 명의변경하면 할인 반환금이 발생하고 묶음 제품의 구독료가 오를 수 있어요. 명의변경을 원하시면 상담사에게 문의해 주세요.',
           actions: [['상담사 연결', '$handoff'], ['다른 계약 선택', 'S03']]
@@ -717,10 +808,8 @@
         ]),
         phoneConfirm: { auth: { success: 'serviceLookup', failure: 'S09' } },
         serviceLookup: { resolve: { default: 'S04', rules: [
-          { target: 'S09', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S03', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
-          { target: 'S07', fields: ['휴대폰 번호'], match: '^010-?0000-?0007$' },
-          { target: 'serviceCases', fields: ['휴대폰 번호'], match: '^010-?0000-?(1234|0006|0008)$' }
+          verifiedServiceRule('S09', '0002', false), verifiedServiceRule('$checkDuplicateAs', '0003', false),
+          verifiedServiceRule('S07', '0007', false), verifiedServiceRule('serviceCases', '0006|0008')
         ] } },
         S03: {
           message: '같은 제품과 증상으로 이미 접수한 방문이 있어요. 기존 접수 내역을 확인하거나 새로 접수할 수 있어요.',
@@ -787,8 +876,7 @@
         phoneConfirm: { auth: { success: 'visitLookup', failure: 'S07' } },
         visitLookup: { resolve: { default: 'S05', rules: [
           { target: 'S05', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S07', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S06', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
+          verifiedServiceRule('S07', '0002', false), verifiedServiceRule('S06', '0003', false),
           verifiedVisitRule('$visitResults')
         ] } },
         S03: { message: '선택하신 AS 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
@@ -801,8 +889,7 @@
         phoneConfirm: { auth: { success: 'visitLookup', failure: 'S11' } },
         visitLookup: { resolve: { default: 'missingCustomer', rules: [
           { target: 'missingCustomer', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S11', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S09', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
+          verifiedServiceRule('S11', '0002', false), verifiedServiceRule('S09', '0003', false),
           verifiedVisitRule('$visitResults')
         ] } },
         visitDetails: choice('선택하신 서비스 접수 내역이에요.', [
@@ -836,8 +923,7 @@
         phoneConfirm: { auth: { success: 'visitLookup', failure: 'S08' } },
         visitLookup: { resolve: { default: 'missingCustomer', rules: [
           { target: 'missingCustomer', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S08', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S06', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
+          verifiedServiceRule('S08', '0002', false), verifiedServiceRule('S06', '0003', false),
           verifiedVisitRule('$visitResults')
         ] } },
         visitDetails: choice('선택하신 접수 내역이에요.', [['접수취소', '$visitCancel'], ['다른 접수 확인', '@13']]),
@@ -862,9 +948,7 @@
         deliveryPhoneFailed: handoff('인증번호를 세 번 잘못 입력해 휴대폰 확인을 마치지 못했어요. 배송 정보는 상담사에게 확인해 주세요.'),
         deliveryLookup: { resolve: { default: 'S04', rules: [
           { target: 'S04', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S05', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'pending5', fields: ['휴대폰 번호'], match: '^010-?0000-?0005$' },
-          { target: 'S05', fields: ['휴대폰 번호'], match: '^010-?0000-?0008$' },
+          verifiedServiceRule('S05', '0002|0008', false), verifiedServiceRule('pending5', '0005', false),
           verifiedDeliveryRule('S02')
         ] } },
         S03: {
@@ -885,10 +969,9 @@
         deliveryPhoneFailed: handoff('인증번호를 세 번 잘못 입력해 휴대폰 확인을 마치지 못했어요. 배송 변경은 상담사에게 문의해 주세요.'),
         deliveryLookup: { resolve: { default: 'S11', rules: [
           { target: 'S11', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S10', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'createdOrder', fields: ['휴대폰 번호'], match: '^010-?0000-?0004$' },
-          { target: 'pending5', fields: ['휴대폰 번호'], match: '^010-?0000-?0005$' },
-          { target: 'S10', fields: ['휴대폰 번호'], match: '^010-?0000-?0008$' },
+          verifiedServiceRule('S10', '0002|0008', false),
+          verifiedServiceRule('createdOrder', '0004', false),
+          verifiedServiceRule('pending5', '0005', false),
           verifiedDeliveryRule('S02')
         ] } },
         S03: {

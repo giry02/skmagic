@@ -9,7 +9,14 @@
   const auditFlows = window.SKIX_FLOW_OVERLAYS ?? {};
   const billingContractScreens = { 1: 'S02', 2: 'S02', 3: 'changeContract', 4: 'chargeContract', 5: 'arrearsContract', 7: 'S04' };
   const demoBillingContractCounts = { '01000000012': 1, '01000000013': 5, '01000000014': 6 };
+  const demoPaymentEditCases = {
+    '01000000015': 'lookupFailure', '01000000016': 'cardSaveFailure', '01000000017': 'cmsSaveFailure',
+    '01000000018': 'authFailure', '01000000019': 'naverArrears', '01000000020': 'paidBundle'
+  };
   const otpAttemptLimit = 5;
+  const passRetryLimit = 5;
+  const monthlyPaymentIntent = /(?:당월|이번\s*달).*(?:납부|결제).*(?:결과|확인|했|됐)/u;
+  const penaltyIntent = /위약금|해약비|(?:해약|해지).*(?:얼마|비용)/u;
   const otpValidityMs = 180_000;
   const phoneConsent = '휴대폰 확인을 위해 이름과 휴대폰 번호를 이용해요. 개인정보 수집 및 이용에 동의하시겠어요?';
   const businessRegistration = { label: '사업자등록번호', placeholder: '사업자등록번호 10자리', type: 'password', sample: '000-00-00000' };
@@ -344,8 +351,9 @@
     customerEvidence: ['계약자 이름'],
     passRetry: ['계약자 휴대폰 번호']
   };
-  const paymentEditDetails = new Set(['ordinaryPaymentDetails', 'airPaymentDetails', 'bundlePaymentDetails', 'dishwasherPaymentDetails']);
-  const paymentEditSteps = new Set(['applyNextMonth', 'applyThisMonth', 'applyThisMonthSingle', 'S02', 'S03', '$issuerPicker', 'S04', 'S05', '$auth']);
+  const paymentEditDetails = new Set(['ordinaryPaymentDetails', 'airPaymentDetails', 'bundlePaymentDetails', 'dishwasherPaymentDetails',
+    'naverPaymentDetails', 'membershipPaymentDetails', 'electricPaymentDetails']);
+  const paymentEditSteps = new Set(['applyNextMonth', 'applyNextMonthBundle', 'applyThisMonth', 'applyThisMonthSingle', 'S02', 'S03', '$issuerPicker', 'S04', 'S05', '$auth']);
   const visitEditFields = {
     S03: '방문 주소', visitAddressConfirm: '방문 주소', moveDateForChange: '방문 예정일', S04: '방문 예정일', S05: '방문 연락처',
     editSymptomPicker: '접수 증상', customSymptom: '접수 증상', editSymptomConfirm: '접수 증상'
@@ -445,7 +453,7 @@
   }
 
   function isBillingContractList(no, screenId) {
-    return screenId === billingContractScreens[no] || no === 7 && screenId === 'S02';
+    return screenId === billingContractScreens[no] || no === 7 && screenId === 'S02' || no === 1 && screenId === 'monthlyPaymentList';
   }
 
   function serviceProviderFor(product) {
@@ -648,14 +656,17 @@
         && previous.serviceProduct && previous.serviceSymptom;
       const visitCallbackLink = previous.serviceVisit && ((previousNo === 13 && scenario.no === 34)
         || (previousNo === 34 && scenario.no === 13));
+      const duplicateVisitLink = !echo && scenario.no === 13 && [8, 9, 12].includes(previousNo)
+        && previous.phoneVerified && customerText === '접수내역 보기' && previous.duplicateVisit;
       const reuseVisit = !echo && previous.phoneVerified && ((scenario.no === 13 && ([14, 15].includes(previousNo)
-        || previousNo === 12 && this.isKnownSessionOwner()))
+        || previousNo === 12 && this.isKnownSessionOwner() || duplicateVisitLink))
         || ([13, 14].includes(previousNo) && [14, 15].includes(scenario.no) && previous.serviceVisit) || visitCallbackLink);
       const billingEntry = billingLookupTarget(scenario.no);
       const singleContract = this.demoBillingContractCount(scenario.no) === 1
         ? auditFlows[scenario.no].screens[billingContractScreens[scenario.no]].singleContract : null;
       const reuseBilling = !echo && previous.billingVerified && billingEntry
-        && (this.demoBillingContractCount(previousNo) !== 1 || singleContract);
+        && (this.demoBillingContractCount(previousNo) !== 1 || singleContract)
+        && (!this.demoPaymentEditCase() || scenario.no === 3);
       const reuseDepositInquiry = !echo && previousNo === 1 && scenario.no === 39 && previous.billingVerified && previous.product === '직수 정수기';
       this.scenario = scenario;
       this.context = { request: customerText || '' };
@@ -686,7 +697,8 @@
         entry = 'phoneInput';
       }
       if (reuseDepositInquiry) {
-        Object.assign(this.context, { billingVerified: true, product: previous.product });
+        const receipt = auditFlows[1]?.screens?.S04?.items;
+        Object.assign(this.context, { billingVerified: true, product: previous.product, verifiedMonthReceipt: receipt });
         entry = 's4';
       }
       if (!echo && previousNo === 44 && this.screen?.id === 'E8' && scenario.no === 34 && previous.installationAppointment) {
@@ -698,19 +710,40 @@
         const contractScreen = billingContractScreens[scenario.no];
         const choices = singleContract ? [singleContract.action] : auditFlows[scenario.no]?.screens?.[contractScreen]?.actions;
         const selected = previous.product && choices?.find(([label]) => label === previous.product + ' 선택');
+        const otherContract = { '정수기 멤버십': 'membershipPaymentDetails', '전기레인지': 'electricPaymentDetails' }[previous.product];
         if (scenario.no === 3 && this.screen?.naverRegistrationRequired) {
           entry = 'naverArrearsApplication';
+        } else if (scenario.no === 3 && previousNo === 4 && previous.product === '매트리스') {
+          entry = 'naverContract';
+        } else if (scenario.no === 3 && otherContract) {
+          entry = otherContract;
+        } else if (scenario.no === 5 && previousNo === 1 && otherContract) {
+          entry = previous.product === '정수기 멤버십' ? 'membershipArrearsClear' : 'electricArrearsClear';
+        } else if (scenario.no === 7 && (otherContract || previousNo === 4 && previous.product === '매트리스') && penaltyIntent.test(customerText)) {
+          if (previousNo === 4 && previous.product === '매트리스') this.context.product = '매트리스 · MAT-1000';
+          entry = 'selectedPenaltyUnavailable';
         } else {
           entry = (scenario.no !== 7 || /위약금|해약비/.test(customerText))
             ? selected?.[1] ?? billingEntry : billingEntry;
+        }
+      }
+      if (!echo && scenario.no === 3 && [39, 47, 48].includes(previousNo) && this.isKnownSessionOwner()) {
+        const contract = { water: 'ordinaryPaymentDetails', air: 'airPaymentDetails', bidet: 'naverPaymentDetails' }[previous.billingLinkedContract];
+        if (contract) {
+          this.context.billingVerified = true;
+          this.context.product = { water: '직수 정수기', air: '공기청정기', bidet: '비데' }[previous.billingLinkedContract];
+          entry = contract;
         }
       }
       if (reuseVisit) {
         Object.assign(this.context, { phoneVerified: true, maskedPhone: previous.maskedPhone,
           serviceVisit: previous.serviceVisit, sameDayVisit: previous.sameDayVisit, subscriptionVisit: previous.subscriptionVisit,
           visitProfile: previous.visitProfile, visitEdits: previous.visitEdits, cancelledVisits: previous.cancelledVisits,
-          visitAddressNeedsDate: previous.visitAddressNeedsDate });
-        if (visitCallbackLink) {
+          visitAddressNeedsDate: previous.visitAddressNeedsDate, verifiedVisitScope: duplicateVisitLink || previous.verifiedVisitScope });
+        if (duplicateVisitLink) {
+          this.context.serviceVisit = duplicateVisitLink;
+          entry = this.visitDetailScreen();
+        } else if (visitCallbackLink) {
           entry = scenario.no === 34 ? 's4' : this.visitDetailScreen();
         } else if (scenario.no === 13) {
           this.showVisitResults();
@@ -747,6 +780,13 @@
         screen = { ...screen, ...display };
         if (actions) screen.explicitActions = actions;
         if (fields) screen.explicitFields = fields;
+      }
+      if (!properties.demo && this.scenario.no === 3 && (screen.id === 'changeContract' || paymentEditDetails.has(screen.id))) {
+        this.recordPaymentEditEvent('IF_AICC_R008');
+        if (this.demoPaymentEditCase() === 'lookupFailure') {
+          this.execute('paymentEditLookupFailure');
+          return;
+        }
       }
       if (!properties.demo && isBillingContractList(this.scenario.no, screen.id)) {
         const count = this.demoBillingContractCount(this.scenario.no);
@@ -893,6 +933,11 @@
         }));
       }
       const visitKey = this.context.serviceVisit;
+      if (this.context.duplicateVisit && ([8, 9].includes(no) && ['customMoveDuplicate', 'pairDuplicate'].includes(screen.id)
+        || no === 12 && screen.id === 'S03')) {
+        message.items = this.visitItems(this.context.duplicateVisit).filter(({ title }) =>
+          ['접수번호', '접수제품', '접수증상', '서비스 종류', '방문 예정일'].includes(title));
+      }
       if (no === 13 && ['S03', 'S04'].includes(screen.id) || no === 14 && ['visitDetails', 'S02', 'S10'].includes(screen.id)
         || no === 15 && ['visitDetails', 'S03', 'S04', 'S05'].includes(screen.id) || no === 34 && screen.id === 's4') {
         const key = visitKey ?? (screen.id === 'S04' && no === 13 ? 'bidet' : 'water');
@@ -1035,6 +1080,13 @@
           { title: account ? '계좌번호' : '카드번호', detail: masked },
           { title: account ? '이체일' : '결제일', detail: items[2].detail }
         ];
+      }
+      if (no === 39 && screen.id === 's4' && this.context.verifiedMonthReceipt) {
+        message.text = '선택하신 계약의 이번 달 납부가 확인됐어요.';
+        message.items = this.context.verifiedMonthReceipt.map((entry) => ({ ...entry }));
+      }
+      if (no === 7 && screen.id === 'selectedPenaltyUnavailable' && this.context.product) {
+        message.items = [{ title: '선택한 계약', detail: this.context.product }];
       }
       if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(screen.id)) {
         if (this.context.product) message.items = [{ title: '납부 대상', detail: this.context.product }, ...items];
@@ -1399,7 +1451,7 @@
     }
 
     availableVisits() {
-      const keys = this.context.visitProfile === 'single' ? ['water']
+      const keys = this.context.verifiedVisitScope ? [this.context.verifiedVisitScope] : this.context.visitProfile === 'single' ? ['water']
         : this.context.visitProfile === 'multiple' ? Object.keys(serviceVisits) : ['water', 'bidet'];
       return keys.filter((key) => !this.context.cancelledVisits?.includes(key)).sort((left, right) =>
         this.serviceVisitDate(left).localeCompare(this.serviceVisitDate(right))
@@ -1503,7 +1555,18 @@
           const updated = this.#editedPaymentMethods[id];
           const current = updated ?? `${method.replace(/^출금유형 /, '')} · ${instrument}`;
           const contract = id === 'bundlePaymentDetails' ? '정수기·공기청정기 묶음' : message.items[0].title;
-          this.context.paymentEdit = { id, contract, current, day };
+          const summary = message.items.find(({ title }) => title === '청구·납부');
+          const testCase = this.demoPaymentEditCase();
+          const bundled = id === 'bundlePaymentDetails';
+          const naver = id === 'naverPaymentDetails';
+          const paid = Boolean(summary?.detail.includes('당월 요금 납부 여부 납부 완료')) || bundled && testCase === 'paidBundle';
+          const arrears = naver ? testCase === 'naverArrears' ? 3 : 2 : 0;
+          if (summary && bundled && paid) summary.detail = summary.detail.replace('당월 요금 납부 여부 납부 미완료', '당월 요금 납부 여부 납부 완료');
+          if (naver) {
+            if (testCase === 'naverArrears' && summary) summary.detail = summary.detail.replace('33,800원', '50,700원');
+            message.items.push({ title: '미납 회차', detail: `${arrears}회` });
+          }
+          this.context.paymentEdit = { id, contract, current, day, bundled, naver, paid, arrears };
           if (updated) record.detail = `${updated}\n${day}`;
         }
       } else if (id === 'naverArrearsApplication') {
@@ -1522,8 +1585,29 @@
       } else if (id === 'S08' && newMethod) {
         message.items = [{ title: '대상 계약', detail: target.contract },
           ...(target.current ? [{ title: '변경 전 결제수단', detail: target.current }] : []), ...message.items];
-        if (target.id) this.#editedPaymentMethods = { ...this.#editedPaymentMethods, [target.id]: newMethod };
       }
+    }
+
+    recordPaymentEditEvent(event) {
+      this.context.paymentEditEvents = [...(this.context.paymentEditEvents ?? []), event];
+    }
+
+    finishPaymentEdit(source) {
+      const card = source === 'S04';
+      const operation = card ? 'IF_AICC_P006' : 'IF_AICC_P007';
+      this.recordPaymentEditEvent(operation);
+      if (this.demoPaymentEditCase() === (card ? 'cardSaveFailure' : 'cmsSaveFailure')) {
+        this.execute('paymentEditSaveFailure');
+        return;
+      }
+      const target = this.context.paymentEdit;
+      const payment = this.context.payment;
+      if (target?.id && payment) {
+        const method = payment.account ? '계좌 자동이체 · ' + payment.bank : payment.title + ' 자동납부';
+        this.#editedPaymentMethods = { ...this.#editedPaymentMethods, [target.id]: `${method} · ${payment.masked}` };
+      }
+      this.recordPaymentEditEvent('IF_AICC_P021');
+      this.execute('S08');
     }
 
     deliveryOrderEntry() {
@@ -1923,10 +2007,13 @@
         else this.sayBot('문의 내용을 먼저 알려주시면 적합한 상담을 안내할게요.');
         return this.getState();
       }
+      if (monthlyPaymentIntent.test(query) && this.publicScenarios.some(({ no }) => no === 1)) return this.start(1, query);
       const candidates = rankedScenarios(this.publicScenarios.filter(({ screens }) => screens[0]?.kind !== 'internal-only'), query);
       const first = candidates[0];
       const next = candidates[1];
-      if (first && first.score >= 6 && (!next || first.score >= 200 || first.score - next.score > 0.015)) return this.start(first.scenario.no, query);
+      if (first && first.score >= 6 && (!next || first.score >= 200 || first.score - next.score > 0.015)) {
+        return this.start(first.scenario.no === 3 ? 1 : first.scenario.no, query);
+      }
       this.remember();
       this.sayUser(query);
       const possible = candidates.filter(({ score }) => score >= Math.max(1, (first?.score ?? 0) - 4));
@@ -2181,7 +2268,10 @@
         this.context.modifiedAddress = values.주소 || values['배송 주소'] || this.context.modifiedAddress;
       }
       if (no === 35 && ['s1', 'serviceOwnedKind'].includes(screen)) this.context.serviceKind = label;
-      if (screen === 's1' && no === 39) this.context.paymentKind = label;
+      if (no === 39) {
+        if (screen === 's1') this.context.paymentKind = label;
+        if (screen === 's2') this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
+      }
       if (screen === 's1' && no === 44) this.context.installationKind = label;
       if (no === 43 && ['giftLookup', 'giftChangeLookup', 'giftSupportLookup'].includes(screen)) {
         const key = normalize(values['계약 또는 제품명']);
@@ -2358,6 +2448,7 @@
       }
       if (no === 47) {
         if (values['계약 또는 제품명']) {
+          this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
           this.context.refundContract = prepaidRefundContractDisplay(values['계약 또는 제품명']);
           this.context.refundSelectedPayment = undefined;
         }
@@ -2376,6 +2467,7 @@
         }
       }
       if (no === 48) {
+        if (values['계약 또는 제품명']) this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
         if (screen === 'receiptLookup') {
           const contract = values['계약 또는 제품명'];
           this.context.receiptSettingKey = /^SK-261125-048$/i.test(contract) ? 'SK-261125-048' : undefined;
@@ -2526,6 +2618,11 @@
       return count === 1 && !auditFlows[no]?.screens?.[screen]?.singleContract ? undefined : count;
     }
 
+    demoPaymentEditCase() {
+      if (this.#sessionIdentity?.name !== demoIdentity.name) return undefined;
+      return demoPaymentEditCases[normalize(this.#sessionIdentity.phone)];
+    }
+
     applyVerifiedIdentity() {
       const { name, phone } = this.#sessionIdentity;
       const no = this.scenario.no;
@@ -2598,7 +2695,8 @@
           return;
         }
         // The demo contract holder and a service address's eligibility are separate checks.
-        if (!this.isKnownSessionOwner() && !demoContractCount && ![8, 9, 12].includes(no)) {
+        const changeDemo = billingLookup && no === 3 && this.demoPaymentEditCase();
+        if (!this.isKnownSessionOwner() && !demoContractCount && !changeDemo && ![8, 9, 12].includes(no)) {
           const rejected = failure ?? authFailures[no]?.[source];
           if (rejected && rejected !== source) {
             this.execute(rejected);
@@ -2611,11 +2709,19 @@
           return;
         }
         this.applyVerifiedIdentity();
+        if (no === 1 && billingLookup && monthlyPaymentIntent.test(this.context.request)) {
+          target = 'monthlyPaymentList';
+        }
+        if (no === 7 && billingLookup && penaltyIntent.test(this.context.request)) target = 'S04';
         if (demoContractCount >= 5) {
           this.execute(target);
           return;
         }
         if (billingLookup) this.context.billingVerified = true;
+      }
+      if (no === 3 && target === 'S08' && ['S04', 'S05'].includes(source)) {
+        this.finishPaymentEdit(source);
+        return;
       }
       if (no === 28) this.saveCustomerChange(source, target);
       if (no === 4 && target === 'chargeContract' && this.context.carePaymentReturn) {
@@ -2633,8 +2739,8 @@
       }
     }
 
-    openAuth(method, target) {
-      this.context.auth = { method, target, source: this.screen.id, failure: this.screen.auth?.failure };
+    openAuth(method, target, source = this.screen.id) {
+      this.context.auth = { method, target, source, failure: this.screen.auth?.failure };
       const signing = method === 'PASS 전자서명';
       const transfer = [4, 5].includes(this.scenario.no) ? '계좌이체' : '자동이체';
       this.synthetic(signing
@@ -2643,6 +2749,20 @@
         id: '$auth', condition: method,
         actions: [[signing ? '전자서명 확인' : '본인인증 확인', '$authSuccess'], ['취소', '$authCancel']]
       });
+    }
+
+    failPass(auth) {
+      this.context.passFailures = (this.context.passFailures ?? 0) + 1;
+      if (this.context.passFailures > passRetryLimit) {
+        this.context.auth = undefined;
+        this.synthetic('인증 시도 횟수를 초과했어요. 추가 문의가 있으세요?', {
+          id: 'passRetryLimit', kind: 'exception', actions: [['추가 문의', '$menu'], ['상담 종료', '$finish']]
+        });
+        return;
+      }
+      const actions = [['다시 인증하기', '$retryPass']];
+      if (this.scenario.no === 3 && ['S04', 'S05'].includes(auth.source)) actions.push(['정보 다시 입력', auth.source]);
+      this.synthetic(`${auth.method}을 완료하지 못했어요. 다시 시도해 주세요.`, { id: 'passRetry', kind: 'exception', actions });
     }
 
     execute(target, label = '', values = {}) {
@@ -2692,7 +2812,7 @@
           } else {
             this.synthetic('지금은 상담사 운영시간이 아니에요. 전화 상담을 요청하시면 운영시간에 상담을 이어갈 수 있어요.', {
               id: '$handoff', kind: 'handoff', items: [...items, { title: '상담사 운영시간', detail: '평일 09:00–18:00' }],
-              actions: [['상담사 전화 예약', '$callbackIntake'], ['다른 문의', '$menu']]
+              actions: [['서비스 접수', '@12'], ['상담사 전화 예약', '$callbackIntake'], ['다른 문의', '$menu']]
             });
           }
           break;
@@ -2712,8 +2832,26 @@
           break;
         case '$authSuccess': {
           const auth = this.context.auth;
+          if (no === 3 && ['S04', 'S05'].includes(auth.source) && this.demoPaymentEditCase() === 'authFailure') {
+            this.failPass(auth);
+            break;
+          }
           this.context.auth = undefined;
+          this.context.passFailures = 0;
           this.completePass(auth);
+          break;
+        }
+        case '$retryPass': {
+          const { method, target: next, source } = this.context.auth;
+          this.openAuth(method, next, source);
+          break;
+        }
+        case '$paymentEditEligibility': {
+          const { naver, arrears, paid, bundled } = this.context.paymentEdit ?? {};
+          if (!this.context.paymentEdit) this.execute('paymentEditLookupFailure');
+          else if (naver && arrears < 3) this.execute('naverContract');
+          else if (paid) this.execute(bundled ? 'applyNextMonthBundle' : 'applyNextMonth');
+          else this.execute(bundled ? 'applyThisMonth' : 'applyThisMonthSingle');
           break;
         }
         case '$resumeCareVisit':
@@ -2722,23 +2860,22 @@
           this.execute('overduePaid');
           break;
         case '$authFailure': {
-          const { source, target: next, method, failure: configuredFailure } = this.context.auth;
-          const failure = configuredFailure ?? authFailures[no]?.[source];
-          this.context.auth = undefined;
-          if (failure) {
-            this.execute(failure);
+          this.failPass(this.context.auth);
+          break;
+        }
+        case '$authCancel': {
+          const auth = this.context.auth;
+          if (no === 3 && ['S04', 'S05'].includes(auth?.source)) {
+            this.context.auth = undefined;
+            this.context.payment = undefined;
+            this.execute(auth.source);
           } else {
-            this.synthetic(`${method}을 완료하지 못했어요. 다시 시도하거나 상담 메뉴로 돌아갈 수 있어요.`, {
-              actions: [[`${method} 다시 시도`, next], ['다른 문의', '$menu']]
-            });
+            this.goBack();
+            this.goBack();
+            this.sayBot('인증을 취소했어요. 다시 시도할 수 있어요.', { status: '인증 안내' });
           }
           break;
         }
-        case '$authCancel':
-          this.goBack();
-          this.goBack();
-          this.sayBot('인증을 취소했어요. 다시 시도할 수 있어요.', { status: '인증 안내' });
-          break;
         case '$nativeSmsConsent':
           this.context.nativeSmsConsent = true;
           this.context.nativeSmsBusiness = false;
@@ -3023,6 +3160,20 @@
         case '$visitResults':
           this.showVisitResults();
           break;
+        case '$singleMoveDuplicate':
+        case '$pairedMoveDuplicate':
+          this.context.duplicateVisit = target === '$pairedMoveDuplicate' || no === 8 ? 'split' : 'bidet';
+          this.execute(target === '$pairedMoveDuplicate' ? 'pairDuplicate' : 'customMoveDuplicate');
+          break;
+        case '$checkDuplicateAs': {
+          const product = this.context.serviceProduct;
+          const symptom = normalize(this.context.serviceSymptom);
+          const dupe = normalize(product?.detail || product?.model) === 'wpu1000'
+            && ['정수 출수 안 됨', '물이 나오지 않아요', '정수기에서 물이 나오지 않아요'].some((text) => normalize(text) === symptom);
+          if (dupe) this.context.duplicateVisit = 'water';
+          this.execute(dupe ? 'S03' : 'S04');
+          break;
+        }
         case '$visitSingleCustomer':
           this.context.visitProfile = 'single';
           this.showVisitResults();

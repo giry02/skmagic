@@ -62,6 +62,7 @@ test('third-party current tender is blocked and invoices skip the optional cash 
   verify(current, '010-0000-0012');
   current.start(4);
   choose(current, '전기레인지 선택');
+  choose(current, '요금 납부');
   const blocked = choose(current, '등록 결제수단');
   assert.equal(blocked.screen.id, 'S03');
   assert.ok(blocked.actions.some(({ label }) => label === '가상계좌'));
@@ -90,11 +91,11 @@ test('shared billing contract lookup shows one to four contracts and hands off a
     [2, 'S02', ['직수 정수기', '공기청정기', '정수기 멤버십']],
     [3, 'changeContract', ['직수 정수기', '공기청정기', '정수기·공기청정기 묶음', '비데']],
     [4, 'chargeContract', paymentContracts], [5, 'arrearsContract', paymentContracts],
-    [7, 'S02', ['직수 정수기']]
+    [7, 'S02', ['직수 정수기', '공기청정기']]
   ];
   const checkList = (state, screen, names) => {
     assert.equal(state.screen.id, screen);
-    assert.deepEqual(Array.from(state.actions, ({ label }) => label), names.map((name) => `${name} 선택`));
+    assert.deepEqual(Array.from(state.actions, ({ label }) => label).filter((label) => label.endsWith(' 선택')), names.map((name) => `${name} 선택`));
     assert.deepEqual(Array.from(state.messages.at(-1).items, ({ title }) => title), names);
   };
   for (const [no, screen, names] of cases) {

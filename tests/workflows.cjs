@@ -300,7 +300,7 @@ test("billing links keep the authenticated contract and require separate authori
   const saved = chooseAvailable(change, "전자서명 확인");
   assert.match(items(saved)["변경 전 결제수단"], /신한카드.*1234/);
   assert.match(items(saved)["계좌번호"], /6789$/);
-  chooseAvailable(change, "다른 계약 변경");
+  chooseAvailable(change, "다른 계약 보기");
   assert.match(items(chooseAvailable(change, "공기청정기 선택"))["결제정보"], /KB국민은행.*4321/);
   chooseAvailable(change, "다른 계약 확인");
   assert.match(items(chooseAvailable(change, "직수 정수기 선택"))["결제정보"], /신한은행.*6789/);
@@ -350,15 +350,11 @@ test("billing result cards distinguish settled amounts from charges that are sti
     approvePass(chat);
     chooseAvailable(chat, "직수 정수기 선택");
     const status = chooseAvailable(chat, "당월 납부 결과");
-    if (day < 25) {
-      assert.equal(status.screen.id, "paymentBefore");
-      assert.equal(items(status)["납부 금액"], undefined);
-      assert.equal(items(status)["납부 방법"], undefined);
-    } else {
-      assert.deepEqual(items(status), {
-        "당월 납부 상태": "납부 완료", "납부 대상": "직수 정수기 · WPU-1000", "납부 금액": "29,900원",
-        "납부 방법": "신용카드 자동납부 · 신한카드 · 끝자리 1234",
-      });
+    assert.deepEqual(items(status), {
+      "당월 납부 상태": "납부 완료", "납부 대상": "직수 정수기 · WPU-1000", "납부 금액": "29,900원",
+      "납부 방법": "신용카드 자동납부 · 신한카드 · 끝자리 1234",
+    });
+    if (day > 25) {
       const deposit = chooseAvailable(chat, "구독료 입금 내역 확인");
       assert.equal(items(deposit)["납부 금액"], "29,900원");
       assert.match(items(deposit)["납부 방법"], /신한카드.*1234/);
@@ -367,7 +363,8 @@ test("billing result cards distinguish settled amounts from charges that are sti
     fees.start(2);
     approvePass(fees);
     const feeDetails = chooseAvailable(fees, "직수 정수기 선택");
-    assert.equal(items(feeDetails)["납부 금액"], day >= 25 ? "29,900원" : undefined);
+    assert.match(items(feeDetails)["청구·납부"], /당월 요금 납부 여부 납부 완료/);
+    assert.equal(items(feeDetails)["납부 금액"], undefined);
   }
 
   const charges = begin(4);
@@ -387,6 +384,7 @@ test("an installment receipt shows the amount and the selected masked card", () 
   const chat = begin(4);
   approvePass(chat);
   chooseAvailable(chat, "공기청정기 선택");
+  chooseAvailable(chat, "요금 납부");
   chooseAvailable(chat, "미납요금과 당월 요금 납부");
   chooseAvailable(chat, "일회성 납부수단");
   chooseAvailable(chat, "카드");
@@ -463,6 +461,7 @@ test("registered bank payment requires a transaction e-signature", () => {
       approvePass(chat);
     }
     chooseAvailable(chat, contract);
+    if (no === 4) chooseAvailable(chat, "요금 납부");
     chooseAvailable(chat, pay);
     chooseAvailable(chat, "등록 결제수단");
     chooseAvailable(chat, "KB국민은행 선택");
@@ -482,13 +481,17 @@ test("registered bank payment requires a transaction e-signature", () => {
 test("Naver separates two and three past-due cycles and keeps the registration contract", () => {
   const current = begin(4);
   approvePass(current);
-  const direct = chooseAvailable(current, "매트리스 선택");
+  const charge = chooseAvailable(current, "매트리스 선택");
+  assert.equal(charge.screen.id, "naverChargeDetails");
+  const direct = chooseAvailable(current, "요금 납부");
   assert.match(direct.messages.at(-1).text, /네이버에서 납부/);
   assert.ok(direct.actions.every(({ label }) => label !== "결제정보 등록"));
 
   const arrears = begin(5);
   approvePass(arrears);
-  chooseAvailable(arrears, "매트리스 선택");
+  const details = chooseAvailable(arrears, "매트리스 선택");
+  assert.equal(details.screen.id, "naverArrearsDetails");
+  chooseAvailable(arrears, "미납금 납부");
   const registration = chooseAvailable(arrears, "결제정보 등록");
   assert.equal(registration.scenario.no, 3);
   assert.equal(registration.screen.id, "naverArrearsApplication");
@@ -501,6 +504,7 @@ test("paying arrears with or without this month's charge shows the selected amou
     const chat = begin(4);
     approvePass(chat);
     chat.choose("공기청정기 선택");
+    chat.choose("요금 납부");
     const payment = chat.choose(option);
     assert.match(payment.messages.at(-1).items.find(({ title }) => title === "납부 금액")?.detail, expected);
   }
@@ -897,7 +901,7 @@ test("sole-proprietor and ordinary payment requests retain their workflows", () 
     ["개인사업자 정수기 신규 가입", 31],
     ["개인사업자 사업자등록증 받기", 37],
     ["법인이 아니라 개인사업자예요. 지로 고지서 재발송", 24],
-    ["기업은행 계좌 변경", 3],
+    ["기업은행 계좌 변경", 1],
     ["법인카드로 요금 납부", 4],
   ]) {
     assert.equal(SKIXChat.corporateReply(request), "", request);

@@ -13141,18 +13141,30 @@ window.SKIX_PARTNER_CARDS = [
     1: {
       screens: {
         S01: { actions: [['PASS 본인인증', 'exampleLookup']], auth: { failure: 'S08' } },
-        S02: { actions: [['직수 정수기 선택', 'paymentPurpose'], ['공기청정기 선택', 'airPaymentPurpose']] },
+        S02: { actions: [
+          ['직수 정수기 선택', 'paymentPurpose'], ['공기청정기 선택', 'airPaymentPurpose'], ['당월 납부 결과 조회', 'monthlyPaymentList']
+        ] },
         S03: {
           actionMenu: paymentDetailMenu,
-          items: waterDetails('0원', paymentDay >= 25),
+          items: waterDetails(),
           addActions: [['당월 납부 결과 확인', 'waterPaymentStatus'], ['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'S02']]
         },
         S04: {
-          actions: [['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']],
+          actions: [['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'monthlyPaymentList'], ['다른 문의', '$menu']],
           items: paidResultItems(waterPayment)
         },
-        S05: { actions: [...paymentStatus, ['다른 계약 확인', 'S02']], items: paymentSchedule },
-        S06: { actions: [...paymentStatus, ['다른 계약 확인', 'S02']], items: paymentSchedule },
+        S05: {
+          message: '결제일이 지났지만 이번 달 요금의 납부가 확인되지 않았어요. 자세한 결제 결과는 상담사에게 확인할 수 있어요.',
+          actions: [...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']],
+          items: [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'),
+            ...paymentSchedule]
+        },
+        S06: {
+          message: '오늘은 결제일이에요. 이번 달 요금을 이미 납부하셨다면 결제내역이 시스템에 아직 반영되지 않았을 수 있어요.',
+          actions: [...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']],
+          items: [item('납부 대상', '정수기 멤버십 · WPU-2000'), item('당월 납부 상태', '납부 미완료'),
+            item('이체·결제 예정일', `매월 ${paymentDay}일`)]
+        },
         S07: paymentUnavailable('S01'),
         S08: { actions: [['PASS 본인인증', 'exampleLookup']], auth: { failure: 'S09' } },
         exampleLookup: resolved('S02'),
@@ -13167,10 +13179,21 @@ window.SKIX_PARTNER_CARDS = [
           actionMenu: paymentDetailMenu
         },
         airPaymentStatus: resolved('@5'),
-        waterPaymentStatus: resolved(paymentDay < 25 ? 'paymentBefore' : 'S04'),
+        waterPaymentStatus: resolved('S04'),
+        monthlyPaymentList: choice('당월 납부 결과를 확인할 계약을 선택해 주세요.', [
+          ['직수 정수기 선택', 'waterPaymentStatus'], ['공기청정기 선택', 'airPaymentStatus'],
+          ['정수기 멤버십 선택', 'S06'], ['전기레인지 선택', paymentDay < 25 ? 'paymentBefore' : paymentDay === 25 ? 'electricPaymentToday' : 'S05']
+        ], [
+          item('직수 정수기', 'WPU-1000 · 문래동 · 납부 완료'),
+          item('공기청정기', 'ACL-1000 · 문래동 · 납부 미완료'), item('정수기 멤버십', 'WPU-2000 · 문래동 · 납부 미완료'),
+          item('전기레인지', 'ERA-1000 · 문래동 · 납부 미완료')
+        ]),
+        electricPaymentToday: result('오늘은 결제일이에요. 이미 납부하셨다면 아직 시스템에 반영되지 않았을 수 있어요.', [
+          ...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']
+        ], [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'), ...paymentSchedule]),
         paymentBefore: result('아직 이번 달 결제일 전이라 당월 요금이 납부되지 않았어요.', [
-          ['다른 계약 확인', 'S02'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
-        ], paymentSchedule)
+          ['다른 계약 확인', 'monthlyPaymentList'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
+        ], [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'), ...paymentSchedule])
       }
     },
     2: {
@@ -13183,14 +13206,15 @@ window.SKIX_PARTNER_CARDS = [
         },
         S03: {
           addActions: [['다른 계약 확인', 'S02']],
-          items: [...waterDetails('0원', paymentDay >= 25), ...(paymentDay >= 25 ? paidResultItems(waterPayment) : [])]
+          items: waterDetails()
         },
         S04: { message: '선택하신 공기청정기의 구독료와 지난달까지의 미납금이에요.', addActions: [['다른 계약 확인', 'S02']], items: airDetails() },
         membershipDetails: result('선택하신 정수기 멤버십의 이용 요금이에요.', [
-          ['다른 계약 확인', 'S02'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
+          ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'S02'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
         ], [item('정수기 멤버십', '제품코드 WPU-2000\n사용자 주소 서울 영등포구 문래동'),
-          item('결제정보', '신용카드 자동납부\n신한카드 · ••••-••••-••••-1234\n매월 25일'),
-          item('멤버십료', '월 16,900원'), item('미납금(당월 미포함)', '0원')]),
+          item('결제정보', `신용카드 자동납부\n신한카드 · ••••-••••-••••-1234\n매월 ${paymentDay}일`),
+          item('계약기간', '계약일 2025.11.01\n계약종료일 2030.10.31\n의무사용기간 36개월\n전체계약기간 60개월\n사용개월수 13개월'),
+          item('멤버십료', '월 16,900원'), item('미납금(당월 미포함)', '0원'), item('당월 요금 납부 여부', '납부 미완료')]),
         S05: paymentUnavailable('S01'),
         S06: { actions: [['PASS 본인인증', 'exampleLookup']], auth: { failure: 'lookupRetryExhausted' } },
         lookupRetryExhausted: handoff('계약자 본인 확인을 완료하지 못했어요. 상담사를 통해 확인해 주세요.', [['상담사 연결', '$handoff']]),
@@ -13202,19 +13226,19 @@ window.SKIX_PARTNER_CARDS = [
         S01: { actions: [['PASS 본인인증', 'changeContract']], auth: { failure: 'S07' } },
         S02: {
           message: '결제정보를 변경하면 동일한 묶음 번호의 상품 전체에 적용돼요. 결제정보를 일괄 변경하시겠어요?',
-          actions: [['일괄 변경', 'S03'], ['아니오 · 상담사 연결', '$handoff'], ['다른 계약 확인', 'changeContract']]
+          actions: [['일괄 변경', 'S03'], ['아니오', '$handoff']]
         },
         S03: { message: '등록할 납부수단을 선택해 주세요. 본인 명의의 결제수단만 등록할 수 있어요.' },
         S04: { fields: cardFields },
         S05: { fields: transferFields },
         S08: {
           message: '신청하신 정보로 결제수단 변경을 처리했어요.',
-          actions: [['다른 계약 변경', 'changeContract'], ['다른 문의', '$menu']]
+          actions: [['다른 계약 보기', 'changeContract'], ['추가 문의', '$menu'], ['상담 종료', '$finish']]
         },
         changeContract: {
           ...choice('변경할 계약을 선택해 주세요.', [
             ['직수 정수기 선택', 'ordinaryPaymentDetails'], ['공기청정기 선택', 'airPaymentDetails'],
-            ['정수기·공기청정기 묶음 선택', 'bundlePaymentDetails'], ['비데 선택', 'naverContract']
+            ['정수기·공기청정기 묶음 선택', 'bundlePaymentDetails'], ['비데 선택', 'naverPaymentDetails']
           ], [
             item('직수 정수기', 'WPU-1000 · 개별 결제 · 신한카드'),
             item('공기청정기', 'ACL-1000 · 개별 결제 · KB국민은행'),
@@ -13224,22 +13248,34 @@ window.SKIX_PARTNER_CARDS = [
           singleContract: { action: ['식기세척기 선택', 'dishwasherPaymentDetails'], item: item('식기세척기', 'DWA-1000 · 개별 결제 · KB국민은행') }
         },
         ordinaryPaymentDetails: result('직수 정수기에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', paymentDay >= 25 ? 'applyNextMonth' : 'applyThisMonthSingle'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
-        ], waterDetails('0원', paymentDay >= 25)),
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+        ], waterDetails('0원', true)),
         changeNotFound: paymentUnavailable('S01'),
         airPaymentDetails: result('선택하신 공기청정기에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', 'applyThisMonthSingle'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
         ], airDetails()),
         dishwasherPaymentDetails: result('선택하신 식기세척기에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', 'applyThisMonthSingle'], ['다른 계약 확인', 'changeContract']
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
         ], dishwasherDetails()),
+        membershipPaymentDetails: result('선택하신 정수기 멤버십의 결제정보예요.', [
+          ['결제정보 변경', '$paymentEditEligibility'], ['다른 계약 확인', 'changeContract']
+        ], contractedProduct('정수기 멤버십', 'WPU-2000', '신용카드 자동납부', '신한카드 · ••••-••••-••••-1234', '2025.11.01', '2030.10.31', 13, '16,900원', '0원', false)),
+        electricPaymentDetails: result('선택하신 전기레인지의 결제정보예요.', [
+          ['결제정보 변경', '$paymentEditEligibility'], ['다른 계약 확인', 'changeContract']
+        ], contractedProduct('전기레인지', 'ERA-1000', '계좌 자동이체', 'KB국민은행 · ••••-••••-4321', '2025.10.01', '2030.09.30', 13, '24,900원', '0원', false)),
         bundlePaymentDetails: result('묶음 계약에 등록된 결제정보를 확인해 주세요.', [
-          ['결제정보 변경', 'applyThisMonth'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
         ], [...airDetails(), item('결제 적용 범위', '같은 묶음 번호의 상품 전체')]),
+        naverPaymentDetails: result('선택하신 비데에 등록된 결제정보예요.', [
+          ['결제정보 변경', '$paymentEditEligibility'], ['위약금 조회', '@7'], ['다른 계약 확인', 'changeContract']
+        ], contractedProduct('비데', 'BID-1000', '네이버페이 정기결제', '네이버페이', '2025.08.01', '2030.07.31', 15, '16,900원', '33,800원', false)),
         applyNextMonth: choice('이번 달 요금을 이미 납부하셔서 다음 달부터 변경한 결제정보로 결제돼요.', [
           ['결제정보 변경 진행', 'S03'], ['다른 계약 확인', 'changeContract']
         ]),
         applyThisMonth: choice(currentMonthApplication, [
+          ['결제정보 변경 진행', 'S02'], ['다른 계약 확인', 'changeContract']
+        ]),
+        applyNextMonthBundle: choice('이번 달 요금을 이미 납부하셔서 다음 달부터 변경한 결제정보로 결제돼요.', [
           ['결제정보 변경 진행', 'S02'], ['다른 계약 확인', 'changeContract']
         ]),
         applyThisMonthSingle: choice(currentMonthApplication, [
@@ -13248,7 +13284,13 @@ window.SKIX_PARTNER_CARDS = [
         naverArrearsApplication: choice(currentMonthApplication, [
           ['결제정보 변경 진행', 'S03'], ['다른 계약 확인', 'changeContract']
         ], [item('대상 계약', '매트리스 · MAT-2000 · 네이버 구독')]),
-        naverContract: result('네이버에서 구독한 계약의 결제정보는 네이버에서 변경하실 수 있어요.', [['다른 계약 확인', 'changeContract'], ...close])
+        naverContract: result('네이버에서 구독한 계약의 결제정보는 네이버에서 변경하실 수 있어요.', [['추가 문의', '$menu'], ['상담 종료', '$finish']]),
+        paymentEditLookupFailure: notice('결제정보를 불러오는 중 문제가 생겼어요. 처음부터 다시 확인하거나 상담사에게 문의해 주세요.', [
+          ['처음으로', 'S01'], ['상담사 연결', '$handoff']
+        ]),
+        paymentEditSaveFailure: notice('결제수단을 변경하지 못했어요. 기존 결제수단이 그대로 유지돼요.', [
+          ['처음으로', 'S01'], ['상담사 연결', '$handoff']
+        ])
       }
     },
     4: {
@@ -13269,14 +13311,25 @@ window.SKIX_PARTNER_CARDS = [
         S09: { actions: [['다른 계약 보기', 'chargeContract'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']] },
         chargeContract: {
           ...choice('납부할 계약을 선택해 주세요.', [
-            ['직수 정수기 선택', 'chargeDetails'], ['공기청정기 선택', 'paymentScope'], ['비데 선택', 'chargePaid'], ['매트리스 선택', 'naverPayment']
+            ['직수 정수기 선택', 'chargeDetails'], ['공기청정기 선택', 'airChargeDetails'], ['비데 선택', 'chargePaid'], ['매트리스 선택', 'naverChargeDetails']
           ], [item('직수 정수기', 'WPU-1000 · 문래동 · 월 29,900원'), item('공기청정기', 'ACL-1000 · 문래동 · 월 19,900원'),
             item('비데', 'BID-1000 · 문래동 · 당월 납부 완료'), item('매트리스', 'MAT-1000 · 문래동 · 네이버 구독')]),
-          singleContract: { action: ['전기레인지 선택', 'chargeOtherPayer'], item: item('전기레인지', 'ERA-1000 · 문래동 · 당월 24,900원') }
+          singleContract: { action: ['전기레인지 선택', 'electricChargeDetails'], item: item('전기레인지', 'ERA-1000 · 문래동 · 당월 24,900원') }
         },
         chargeDetails: result('직수 정수기의 이번 달 요금이 아직 납부되지 않았어요.', [
           ['요금 납부', 'S02'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
         ], waterDetails('0원', false)),
+        airChargeDetails: result('선택하신 공기청정기 계약의 이번 달 요금과 지난 미납요금이에요.', [
+          ['요금 납부', 'paymentScope'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
+        ], airDetails()),
+        electricChargeDetails: result('선택하신 전기레인지 계약의 이번 달 요금이에요.', [
+          ['요금 납부', 'chargeOtherPayer'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
+        ], [item('전기레인지', '제품코드 ERA-1000\n사용자 주소 서울 영등포구 문래동'),
+          item('당월 요금', '24,900원'), item('미납금(당월 미포함)', '0원'), item('당월 요금 납부 여부', '납부 미완료')]),
+        naverChargeDetails: result('선택하신 네이버 구독 계약의 요금 정보를 확인해 주세요.', [
+          ['요금 납부', 'naverPayment'], ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'chargeContract']
+        ], [item('매트리스', '제품코드 MAT-1000\n사용자 주소 서울 영등포구 문래동'),
+          item('납부 수단', '네이버 구독'), item('당월 요금 납부 여부', '납부 미완료'), item('미납 회차', '2회')]),
         paymentScope: choice('공기청정기의 지난 미납요금과 이번 달 요금이 남아 있어요. 납부할 범위를 선택해 주세요.', [
           ['미납요금만 납부', 'chargePast'], ['미납요금과 당월 요금 납부', 'chargeCombined'], ['다른 계약 확인', 'chargeContract']
         ], [item('미납요금만 납부', '59,700원'), item('미납요금과 당월 요금 납부', '79,600원')]),
@@ -13318,7 +13371,7 @@ window.SKIX_PARTNER_CARDS = [
         S09: { actions: [['다른 계약 보기', 'arrearsContract'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']] },
         arrearsContract: {
           ...choice('미납요금을 조회할 계약을 선택해 주세요.', [
-            ['직수 정수기 선택', 'S02'], ['공기청정기 선택', 'airArrears'], ['비데 선택', 'S03'], ['매트리스 선택', 'naverPayment']
+            ['직수 정수기 선택', 'S02'], ['공기청정기 선택', 'airArrears'], ['비데 선택', 'S03'], ['매트리스 선택', 'naverArrearsDetails']
           ], [item('직수 정수기', 'WPU-1000 · 문래동 · 29,900원 (당월 미포함)'),
             item('공기청정기', 'ACL-1000 · 문래동 · 59,700원 (당월 미포함)'), item('비데', 'BID-1000 · 문래동 · 0원 (당월 미포함)'),
             item('매트리스', 'MAT-2000 · 문래동 · 네이버 구독')]),
@@ -13330,6 +13383,12 @@ window.SKIX_PARTNER_CARDS = [
         dishwasherArrears: result('식기세척기의 지난달까지 미납요금을 확인했어요.', [
           ['미납금 납부', 'registeredAccountArrears'], ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract']
         ], [...dishwasherDetails(), item('미납 회차', '1회')]),
+        electricArrearsClear: result('선택하신 전기레인지 계약에는 지난달까지 미납한 요금이 없어요.', [
+          ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract'], ['다른 문의', '$menu']
+        ], [item('조회 대상', '전기레인지 · ERA-1000'), item('미납금(당월 미포함)', '0원')]),
+        membershipArrearsClear: result('선택하신 정수기 멤버십에는 지난달까지 미납한 요금이 없어요.', [
+          ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract'], ['다른 문의', '$menu']
+        ], [item('조회 대상', '정수기 멤버십 · WPU-2000'), item('미납금(당월 미포함)', '0원')]),
         registeredAccountArrears: {
           ...choice('계약의 지난 미납요금 전체를 납부해요. ' + invoiceWarning,
             choosePayment('$savedPicker', 'invoiceReceiptMethods'), [item('납부 금액', '[납부 금액]')]),
@@ -13337,6 +13396,13 @@ window.SKIX_PARTNER_CARDS = [
         },
         highArrearsPayment: { ...choice('계약의 지난 미납요금 전체를 납부해요. ' + invoiceWarning, choosePayment('otherPayer', 'receiptPaymentMethods'), [item('납부 금액', '[납부 금액]')]), paymentAmount: 59700 },
         otherPayer: choice('등록된 결제수단은 다른 분 명의예요. 가상계좌로 입금하거나 상담사를 통해 납부 방법을 확인해 주세요.', [['가상계좌', 'receiptVirtual'], ['상담사 연결', '$handoff']]),
+        naverArrearsDetails: {
+          ...result('선택하신 네이버 구독 계약의 지난달까지 미납 내역이에요.', [
+            ['미납금 납부', 'naverPayment'], ['결제정보 변경', '@3'], ['다른 계약 확인', 'arrearsContract']
+          ], [item('매트리스', '제품코드 MAT-2000\n사용자 주소 서울 영등포구 문래동'),
+            item('납부 수단', '네이버 구독'), item('미납 회차', '3회'), item('미납금(당월 미포함)', '미납요금 있음')]),
+          naverRegistrationRequired: true
+        },
         naverPayment: platformPayment('arrearsContract', 3),
         arrearsNotFound: paymentUnavailable('S01'),
         oneTimeMethods: paymentMethods('personalTransferReceipt', 'personalVirtualReceipt'),
@@ -13353,8 +13419,16 @@ window.SKIX_PARTNER_CARDS = [
     7: {
       screens: {
         S01: { actions: [['PASS 본인인증', 'S02']], auth: { failure: 'S08' } },
-        S02: { items: [item('직수 정수기', 'WPU-1000 · 문래동 · 신한카드')] },
-        S03: { items: waterDetails().map((entry) => ({ ...entry, detail: entry.detail.replace('당월 미포함', '당일 미포함') })), addActions: [['결제정보 변경', '@3'], ['다른 문의', '$menu']] },
+        S02: { actions: [['직수 정수기 선택', '$contractPurpose'], ['공기청정기 선택', 'airContractPeriod'], ['위약금 조회', 'S04']],
+          items: [item('직수 정수기', 'WPU-1000 · 문래동 · 신한카드'), item('공기청정기', 'ACL-1000 · 문래동 · KB국민은행')] },
+        S03: { items: waterDetails().map((entry) => ({ ...entry, detail: entry.detail.replace('당월 미포함', '당일 미포함') })),
+          actions: [['결제정보 변경', '@3'], ['위약금 조회', 'S05'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']] },
+        airContractPeriod: result('선택하신 공기청정기 계약의 이용 기간이에요.', [
+          ['결제정보 변경', '@3'], ['위약금 조회', 'crossPackageEstimate'], ['다른 계약 확인', 'S02'], ['다른 문의', '$menu']
+        ], airDetails().map((entry) => ({ ...entry, detail: entry.detail.replace('당월 미포함', '당일 미포함') }))),
+        selectedPenaltyUnavailable: handoff('선택하신 계약의 해약금 산정 정보를 확인하기 어려워요. 상담사를 통해 확인해 주세요.', [
+          ['상담사 연결', '$handoff'], ['다른 계약 확인', 'S04']
+        ]),
         S04: {
           actions: [['직수 정수기 선택', 'S05'], ['비데 선택', 'packageEstimate'], ['공기청정기 선택', 'crossPackageEstimate'], ['매트리스 선택', 'S07']],
           items: [item('직수 정수기', 'WPU-1000 · 개별 계약'), item('비데', 'BID-1000 · 패키지 할인'), item('공기청정기', 'ACL-1000 · 크로스 패키지 할인'), item('매트리스', 'MT-1000 · 패키지 유형 중복')]
@@ -13405,9 +13479,9 @@ window.SKIX_PARTNER_CARDS = [
   const unrestrictedService = [['다른 분리·재설치 접수', '@8'], ['고장 상담', '@11'], ['추가 문의', '$menu']];
   const moveDate = (label, sample) => ({ label, placeholder: '방문 날짜 선택', type: 'date', sample });
   const visitPhone = { label: '서비스 당일 연락받으실 휴대폰 번호', placeholder: '휴대폰 번호', type: 'tel', sample: '010-0000-1234' };
-  const verifiedServiceRule = (target, suffixes) => ({
+  const verifiedServiceRule = (target, suffixes, includePrimary = true) => ({
     target, fields: ['이름', '휴대폰 번호'], all: true, match: '',
-    patterns: { 이름: '^김매직$', '휴대폰 번호': '^0100000(?:1234|' + suffixes + ')$' }
+    patterns: { 이름: '^김매직$', '휴대폰 번호': '^0100000(?:' + (includePrimary ? '1234|' : '') + suffixes + ')$' }
   });
   const verifiedVisitRule = (target) => verifiedServiceRule(target, '0001|0007|0008|0009|0011');
   const verifiedDeliveryRule = (target) => verifiedServiceRule(target, '0001|0003|0004|0006|0007|0009|0011');
@@ -13437,11 +13511,10 @@ window.SKIX_PARTNER_CARDS = [
     const addressPrompt = isSplit
       ? '분리할 주소와 방문 당일 연락받으실 번호를 입력해 주세요.'
       : '새로 설치할 주소와 방문 당일에 연락받을 번호를 입력해 주세요.';
-    const moveEligibility = [
-      { target: 'moveMultipleCustomers', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-      { target: 'S07', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' }
-    ];
-    const duplicateVisit = { fields: ['휴대폰 번호'], match: '^010-?0000-?0004$' };
+    const moveEligibility = [verifiedServiceRule('moveMultipleCustomers', '0002', false), verifiedServiceRule('S07', '0003', false)];
+    const duplicateMove = (target) => ({ target, fields: ['이름', '휴대폰 번호', '제품명 또는 모델명', '주소'], all: true, match: '',
+      patterns: { 이름: '^김매직$', '휴대폰 번호': '^01000000004$',
+        '제품명 또는 모델명': '^(?:비데(?:\\s*[·-]?\\s*BID-1000)?|BID-1000)$', '주소': '^(?:서울(?:특별시)?\\s*)?영등포구\\s*문래동$' } });
     const alternateOwner = { fields: ['휴대폰 번호'], match: '^010-?0000-?0006$' };
     const consent = (target, confirmed) => choice('접수하신 제품의 사용자와 계약자가 같아요. 계약자 주소도 함께 변경할까요?', [['네', confirmed], ['아니오', target]]);
     const splitAuth = {
@@ -13452,9 +13525,8 @@ window.SKIX_PARTNER_CARDS = [
       screens: {
         S01: { actions: [[service + ' 접수', 'phoneInput'], ['분리·재설치 접수', 'pairAuth']] },
         phoneConfirm: { auth: { success: 'moveLookup', failure: 'S08' } },
-        moveLookup: { resolve: { default: 'S02', rules: [
-          { target: isSplit ? 'customMoveProduct' : '$usePriorReinstallLookup', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          ...moveEligibility
+        moveLookup: { resolve: { default: isSplit ? 'customMoveProduct' : '$usePriorReinstallLookup', rules: [
+          ...moveEligibility, verifiedServiceRule('S02', '0004|0006')
         ] } },
         moveMultipleCustomers: handoff('같은 연락처로 여러 고객번호가 확인됐어요. 상담사가 접수할 제품을 확인해 드려요.'),
         S02: {
@@ -13475,7 +13547,7 @@ window.SKIX_PARTNER_CARDS = [
           actions: [['주소 검색', '$address'], ['예약 가능일자 확인', 'moveAddressCheck']]
         },
         moveAddressCheck: { resolve: { default: 'moveAddressPass', rules: [
-          { ...unsupportedAddress, target: 'moveAddressUnavailable' }, { ...duplicateVisit, target: 'S03' }
+          { ...unsupportedAddress, target: 'moveAddressUnavailable' }
         ] } },
         moveAddressUnavailable: visitUnavailable('S04'),
         moveAddressPass: { ...choice('구독 제품의 새 방문 주소를 확인하려면 PASS 인증이 필요해요.', [
@@ -13499,8 +13571,11 @@ window.SKIX_PARTNER_CARDS = [
         customMoveDate: field('이사 예정일을 입력해 주세요.', [moveDate('이사 예정일', '2026-11-30')], [['다음', 'customMoveAddress'], ['뒤로', 'customMoveStatus']], { advanceOnSubmit: true }),
         customMoveAddress: field(addressPrompt, ['address', visitPhone], [['주소 검색', '$address'], ['예약 가능일자 확인', 'customAddressCheck']], { lookupOnSubmit: true }),
         customAddressCheck: { resolve: { default: isSplit ? 'S05' : '$checkCustomReinstallEquipment', rules: [
-          { ...unsupportedAddress, target: 'customAddressUnavailable' }
+          { ...unsupportedAddress, target: 'customAddressUnavailable' }, duplicateMove('$singleMoveDuplicate')
         ] } },
+        customMoveDuplicate: choice('같은 제품과 주소로 이미 접수한 방문이 있어요. 접수 내역을 보거나 새로 접수할 수 있어요.', [
+          ['접수내역 보기', '@13'], ['새로 접수하기', isSplit ? 'S05' : '$checkCustomReinstallEquipment'], ['상담사 연결', '$handoff']
+        ]),
         customAddressUnavailable: visitUnavailable('customMoveAddress'),
         S05: {
           message: (isSplit ? '이사 예정일 전날까지 방문할 수 있는 날짜를 선택해 주세요.' : '새 주소에서 재설치할 수 있는 날짜를 선택해 주세요.') +
@@ -13515,7 +13590,7 @@ window.SKIX_PARTNER_CARDS = [
           : choice('재설치할 새 주소와 희망일을 확인해 주세요.', [['주소 입력', 'S04']]),
         ...(isSplit && {
           registeredAddress: field('등록된 주소로 방문할 때 연락받으실 번호를 입력해 주세요.', [visitPhone], [['예약 가능일자 확인', 'registeredMoveCheck']], { lookupOnSubmit: true }),
-          registeredMoveCheck: { resolve: { default: 'S05', rules: [{ ...duplicateVisit, target: 'registeredMoveDuplicate' }] } },
+          registeredMoveCheck: { resolve: { default: 'S05' } },
           registeredMoveDuplicate: choice('같은 제품과 주소로 이미 접수한 방문이 있어요. 접수 내역을 보거나 새로 접수할 수 있어요.', [
             ['접수내역 보기', '@13'], ['새로 접수하기', 'S05'], ['상담사 연결', '$handoff']
           ], [item('접수번호', 'ES-261125-002'), item('방문 예정일', '11월 30일(월)')])
@@ -13532,7 +13607,7 @@ window.SKIX_PARTNER_CARDS = [
           'product', 'address', visitPhone
         ], [['주소 검색', '$address'], ['예약 가능일자 확인', '$checkMoveServiceProduct'], ['뒤로', 'pairMoveStatus']], { lookupOnSubmit: true }),
         pairSplitCheck: { resolve: { default: 'pairSplitSchedule', rules: [
-          { ...unsupportedAddress, target: 'pairSplitUnavailable' }, { ...duplicateVisit, target: 'pairDuplicate' }
+          { ...unsupportedAddress, target: 'pairSplitUnavailable' }, duplicateMove('$pairedMoveDuplicate')
         ] } },
         pairSplitUnavailable: visitUnavailable('pairSplitAddress'),
         pairDuplicate: choice('같은 제품과 주소로 이미 접수한 분리 방문이 있어요. 새로 분리와 재설치를 접수할까요?', [
@@ -13590,7 +13665,7 @@ window.SKIX_PARTNER_CARDS = [
           ['명의변경 신청방법 문의', 'S02'], ['명의변경 신청', 'S01'], ['신청 상태 조회', 'transferStatusAuth'], ['신청 취소', 'transferCancelAuth']
         ]),
         S02: {
-          message: '명의변경은 현재 계약자가 직접 신청해 주세요. 새 계약자의 성함과 연락처가 필요해요. 개인은 생년월일, 개인사업자는 사업자번호도 준비해 주세요. 구독료가 청구됐거나 미납 요금이 있으면 먼저 요금을 납부해 주세요.',
+          message: '명의변경은 현재 계약자가 직접 신청해 주세요. 새 계약자의 성함과 연락처, 개인의 생년월일 또는 개인사업자의 사업자등록번호가 필요해요. 청구된 구독료와 미납 요금은 먼저 납부해 주세요. 새 계약자가 만 19세 미만이거나 신용 확인에서 제한이 있거나, 개인사업자가 휴업·폐업 중이면 신청하기 어려워요.',
           actions: [['명의변경 신청 서류', 'transferDocuments'], ['명의변경 신청하기', 'S01'], ['다른 문의', '$menu']]
         },
         S04: {
@@ -13625,11 +13700,27 @@ window.SKIX_PARTNER_CARDS = [
           { target: 'S05', fields: ['계약번호'], match: '^CT-250601-003$' },
           { target: 'platformOrder', fields: ['계약번호'], match: '^CT-250601-004$' },
           { target: 'transferPrepaid', fields: ['계약번호'], match: '^CT-250601-005$' },
-          { target: 'transferCrossPackage', fields: ['계약번호'], match: '^CT-250601-006$' }
+          { target: 'transferCrossPackage', fields: ['계약번호'], match: '^CT-250601-006$' },
+          { target: 'transferEligibilityNotConfirmed', fields: ['계약번호'], match: '^CT-250601-007$' },
+          { target: 'transferAssistedDetails', fields: ['계약번호'], match: '^CT-250601-008$' }
         ] } },
         transferContractUnavailable: notice('입력하신 번호와 일치하는 명의변경 대상 계약을 찾지 못했어요.', [
           ['계약번호 다시 입력', 'transferContractNumber'], ['다른 계약 선택', 'S03'], ['상담사 연결', '$handoff']
         ]),
+        transferEligibilityNotConfirmed: {
+          ...handoff('이 계약은 챗봇에서 명의변경 신청을 이어가기 어려워요. 상담사가 신청 가능 여부를 확인해 드려요.', [
+            ['상담사 연결', '$handoff'], ['다른 계약 선택', 'S03']
+          ]), items: [item('대상 계약', '공기청정기 · ACL-2000')]
+        },
+        transferAssistedDetails: choice('이 계약의 명의변경은 현재 계약자에게 후속 절차를 안내하는 방식으로 진행해요. 명의를 받으실 분의 유형을 선택해 주세요.', [
+          ['개인', 'transferAssistedConfirm'], ['개인사업자', 'transferAssistedConfirm'], ['다른 계약 선택', 'S03']
+        ], [item('대상 계약', '식기세척기 · DWA-2000')]),
+        transferAssistedConfirm: choice('이 계약의 명의변경 접수를 요청할까요? 접수 후 현재 계약자 알림톡에서 후속 절차를 확인하는 방식이에요.', [
+          ['명의변경 접수 요청', 'transferAssistedReceived'], ['뒤로', 'transferAssistedDetails']
+        ], [item('대상 계약', '식기세척기 · DWA-2000'), item('후속 안내 대상', '현재 계약자')]),
+        transferAssistedReceived: result('명의변경 접수 요청 내용을 확인했어요. 후속 절차 안내는 현재 계약자에게 전달되는 방식이에요.', [
+          ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
+        ], [item('대상 계약', '식기세척기 · DWA-2000'), item('후속 안내 대상', '현재 계약자'), item('전달 방법', '알림톡')]),
         S05: {
           message: '패키지 할인 계약은 일부 제품만 명의변경하면 할인 반환금이 발생하고 묶음 제품의 구독료가 오를 수 있어요. 명의변경을 원하시면 상담사에게 문의해 주세요.',
           actions: [['상담사 연결', '$handoff'], ['다른 계약 선택', 'S03']]
@@ -13773,10 +13864,8 @@ window.SKIX_PARTNER_CARDS = [
         ]),
         phoneConfirm: { auth: { success: 'serviceLookup', failure: 'S09' } },
         serviceLookup: { resolve: { default: 'S04', rules: [
-          { target: 'S09', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S03', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
-          { target: 'S07', fields: ['휴대폰 번호'], match: '^010-?0000-?0007$' },
-          { target: 'serviceCases', fields: ['휴대폰 번호'], match: '^010-?0000-?(1234|0006|0008)$' }
+          verifiedServiceRule('S09', '0002', false), verifiedServiceRule('$checkDuplicateAs', '0003', false),
+          verifiedServiceRule('S07', '0007', false), verifiedServiceRule('serviceCases', '0006|0008')
         ] } },
         S03: {
           message: '같은 제품과 증상으로 이미 접수한 방문이 있어요. 기존 접수 내역을 확인하거나 새로 접수할 수 있어요.',
@@ -13843,8 +13932,7 @@ window.SKIX_PARTNER_CARDS = [
         phoneConfirm: { auth: { success: 'visitLookup', failure: 'S07' } },
         visitLookup: { resolve: { default: 'S05', rules: [
           { target: 'S05', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S07', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S06', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
+          verifiedServiceRule('S07', '0002', false), verifiedServiceRule('S06', '0003', false),
           verifiedVisitRule('$visitResults')
         ] } },
         S03: { message: '선택하신 AS 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
@@ -13857,8 +13945,7 @@ window.SKIX_PARTNER_CARDS = [
         phoneConfirm: { auth: { success: 'visitLookup', failure: 'S11' } },
         visitLookup: { resolve: { default: 'missingCustomer', rules: [
           { target: 'missingCustomer', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S11', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S09', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
+          verifiedServiceRule('S11', '0002', false), verifiedServiceRule('S09', '0003', false),
           verifiedVisitRule('$visitResults')
         ] } },
         visitDetails: choice('선택하신 서비스 접수 내역이에요.', [
@@ -13892,8 +13979,7 @@ window.SKIX_PARTNER_CARDS = [
         phoneConfirm: { auth: { success: 'visitLookup', failure: 'S08' } },
         visitLookup: { resolve: { default: 'missingCustomer', rules: [
           { target: 'missingCustomer', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S08', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'S06', fields: ['휴대폰 번호'], match: '^010-?0000-?0003$' },
+          verifiedServiceRule('S08', '0002', false), verifiedServiceRule('S06', '0003', false),
           verifiedVisitRule('$visitResults')
         ] } },
         visitDetails: choice('선택하신 접수 내역이에요.', [['접수취소', '$visitCancel'], ['다른 접수 확인', '@13']]),
@@ -13918,9 +14004,7 @@ window.SKIX_PARTNER_CARDS = [
         deliveryPhoneFailed: handoff('인증번호를 세 번 잘못 입력해 휴대폰 확인을 마치지 못했어요. 배송 정보는 상담사에게 확인해 주세요.'),
         deliveryLookup: { resolve: { default: 'S04', rules: [
           { target: 'S04', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S05', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'pending5', fields: ['휴대폰 번호'], match: '^010-?0000-?0005$' },
-          { target: 'S05', fields: ['휴대폰 번호'], match: '^010-?0000-?0008$' },
+          verifiedServiceRule('S05', '0002|0008', false), verifiedServiceRule('pending5', '0005', false),
           verifiedDeliveryRule('S02')
         ] } },
         S03: {
@@ -13941,10 +14025,9 @@ window.SKIX_PARTNER_CARDS = [
         deliveryPhoneFailed: handoff('인증번호를 세 번 잘못 입력해 휴대폰 확인을 마치지 못했어요. 배송 변경은 상담사에게 문의해 주세요.'),
         deliveryLookup: { resolve: { default: 'S11', rules: [
           { target: 'S11', fields: ['휴대폰 번호'], match: '^010-?0000-?0000$' },
-          { target: 'S10', fields: ['휴대폰 번호'], match: '^010-?0000-?0002$' },
-          { target: 'createdOrder', fields: ['휴대폰 번호'], match: '^010-?0000-?0004$' },
-          { target: 'pending5', fields: ['휴대폰 번호'], match: '^010-?0000-?0005$' },
-          { target: 'S10', fields: ['휴대폰 번호'], match: '^010-?0000-?0008$' },
+          verifiedServiceRule('S10', '0002|0008', false),
+          verifiedServiceRule('createdOrder', '0004', false),
+          verifiedServiceRule('pending5', '0005', false),
           verifiedDeliveryRule('S02')
         ] } },
         S03: {
@@ -15682,7 +15765,7 @@ window.SKIX_PARTNER_CARDS = [
         ]),
         s5: {
           ...choice("이번 달 카드 납부 건을 새 제휴카드로 다시 결제할 수 있어요. 상담사가 제휴카드 등록, 기존 카드 취소, 새 카드 결제 순서로 처리해요.", [
-            ["제휴카드 재결제 상담", "retryCardCancellation"], ["다른 문의", "$menu"]
+            ["제휴카드 재결제 상담", "retryCardCancellation"], ["결제정보 변경", "@3"], ["다른 문의", "$menu"]
           ]),
           items: [detail("현재 결제수단", "신한카드 · ••••-••••-••••-1234"), detail("다시 결제할 금액", "29,900원")]
         },
@@ -15889,7 +15972,14 @@ window.SKIX_PARTNER_CARDS = [
   const auditFlows = window.SKIX_FLOW_OVERLAYS ?? {};
   const billingContractScreens = { 1: 'S02', 2: 'S02', 3: 'changeContract', 4: 'chargeContract', 5: 'arrearsContract', 7: 'S04' };
   const demoBillingContractCounts = { '01000000012': 1, '01000000013': 5, '01000000014': 6 };
+  const demoPaymentEditCases = {
+    '01000000015': 'lookupFailure', '01000000016': 'cardSaveFailure', '01000000017': 'cmsSaveFailure',
+    '01000000018': 'authFailure', '01000000019': 'naverArrears', '01000000020': 'paidBundle'
+  };
   const otpAttemptLimit = 5;
+  const passRetryLimit = 5;
+  const monthlyPaymentIntent = /(?:당월|이번\s*달).*(?:납부|결제).*(?:결과|확인|했|됐)/u;
+  const penaltyIntent = /위약금|해약비|(?:해약|해지).*(?:얼마|비용)/u;
   const otpValidityMs = 180_000;
   const phoneConsent = '휴대폰 확인을 위해 이름과 휴대폰 번호를 이용해요. 개인정보 수집 및 이용에 동의하시겠어요?';
   const businessRegistration = { label: '사업자등록번호', placeholder: '사업자등록번호 10자리', type: 'password', sample: '000-00-00000' };
@@ -16224,8 +16314,9 @@ window.SKIX_PARTNER_CARDS = [
     customerEvidence: ['계약자 이름'],
     passRetry: ['계약자 휴대폰 번호']
   };
-  const paymentEditDetails = new Set(['ordinaryPaymentDetails', 'airPaymentDetails', 'bundlePaymentDetails', 'dishwasherPaymentDetails']);
-  const paymentEditSteps = new Set(['applyNextMonth', 'applyThisMonth', 'applyThisMonthSingle', 'S02', 'S03', '$issuerPicker', 'S04', 'S05', '$auth']);
+  const paymentEditDetails = new Set(['ordinaryPaymentDetails', 'airPaymentDetails', 'bundlePaymentDetails', 'dishwasherPaymentDetails',
+    'naverPaymentDetails', 'membershipPaymentDetails', 'electricPaymentDetails']);
+  const paymentEditSteps = new Set(['applyNextMonth', 'applyNextMonthBundle', 'applyThisMonth', 'applyThisMonthSingle', 'S02', 'S03', '$issuerPicker', 'S04', 'S05', '$auth']);
   const visitEditFields = {
     S03: '방문 주소', visitAddressConfirm: '방문 주소', moveDateForChange: '방문 예정일', S04: '방문 예정일', S05: '방문 연락처',
     editSymptomPicker: '접수 증상', customSymptom: '접수 증상', editSymptomConfirm: '접수 증상'
@@ -16325,7 +16416,7 @@ window.SKIX_PARTNER_CARDS = [
   }
 
   function isBillingContractList(no, screenId) {
-    return screenId === billingContractScreens[no] || no === 7 && screenId === 'S02';
+    return screenId === billingContractScreens[no] || no === 7 && screenId === 'S02' || no === 1 && screenId === 'monthlyPaymentList';
   }
 
   function serviceProviderFor(product) {
@@ -16528,14 +16619,17 @@ window.SKIX_PARTNER_CARDS = [
         && previous.serviceProduct && previous.serviceSymptom;
       const visitCallbackLink = previous.serviceVisit && ((previousNo === 13 && scenario.no === 34)
         || (previousNo === 34 && scenario.no === 13));
+      const duplicateVisitLink = !echo && scenario.no === 13 && [8, 9, 12].includes(previousNo)
+        && previous.phoneVerified && customerText === '접수내역 보기' && previous.duplicateVisit;
       const reuseVisit = !echo && previous.phoneVerified && ((scenario.no === 13 && ([14, 15].includes(previousNo)
-        || previousNo === 12 && this.isKnownSessionOwner()))
+        || previousNo === 12 && this.isKnownSessionOwner() || duplicateVisitLink))
         || ([13, 14].includes(previousNo) && [14, 15].includes(scenario.no) && previous.serviceVisit) || visitCallbackLink);
       const billingEntry = billingLookupTarget(scenario.no);
       const singleContract = this.demoBillingContractCount(scenario.no) === 1
         ? auditFlows[scenario.no].screens[billingContractScreens[scenario.no]].singleContract : null;
       const reuseBilling = !echo && previous.billingVerified && billingEntry
-        && (this.demoBillingContractCount(previousNo) !== 1 || singleContract);
+        && (this.demoBillingContractCount(previousNo) !== 1 || singleContract)
+        && (!this.demoPaymentEditCase() || scenario.no === 3);
       const reuseDepositInquiry = !echo && previousNo === 1 && scenario.no === 39 && previous.billingVerified && previous.product === '직수 정수기';
       this.scenario = scenario;
       this.context = { request: customerText || '' };
@@ -16566,7 +16660,8 @@ window.SKIX_PARTNER_CARDS = [
         entry = 'phoneInput';
       }
       if (reuseDepositInquiry) {
-        Object.assign(this.context, { billingVerified: true, product: previous.product });
+        const receipt = auditFlows[1]?.screens?.S04?.items;
+        Object.assign(this.context, { billingVerified: true, product: previous.product, verifiedMonthReceipt: receipt });
         entry = 's4';
       }
       if (!echo && previousNo === 44 && this.screen?.id === 'E8' && scenario.no === 34 && previous.installationAppointment) {
@@ -16578,19 +16673,40 @@ window.SKIX_PARTNER_CARDS = [
         const contractScreen = billingContractScreens[scenario.no];
         const choices = singleContract ? [singleContract.action] : auditFlows[scenario.no]?.screens?.[contractScreen]?.actions;
         const selected = previous.product && choices?.find(([label]) => label === previous.product + ' 선택');
+        const otherContract = { '정수기 멤버십': 'membershipPaymentDetails', '전기레인지': 'electricPaymentDetails' }[previous.product];
         if (scenario.no === 3 && this.screen?.naverRegistrationRequired) {
           entry = 'naverArrearsApplication';
+        } else if (scenario.no === 3 && previousNo === 4 && previous.product === '매트리스') {
+          entry = 'naverContract';
+        } else if (scenario.no === 3 && otherContract) {
+          entry = otherContract;
+        } else if (scenario.no === 5 && previousNo === 1 && otherContract) {
+          entry = previous.product === '정수기 멤버십' ? 'membershipArrearsClear' : 'electricArrearsClear';
+        } else if (scenario.no === 7 && (otherContract || previousNo === 4 && previous.product === '매트리스') && penaltyIntent.test(customerText)) {
+          if (previousNo === 4 && previous.product === '매트리스') this.context.product = '매트리스 · MAT-1000';
+          entry = 'selectedPenaltyUnavailable';
         } else {
           entry = (scenario.no !== 7 || /위약금|해약비/.test(customerText))
             ? selected?.[1] ?? billingEntry : billingEntry;
+        }
+      }
+      if (!echo && scenario.no === 3 && [39, 47, 48].includes(previousNo) && this.isKnownSessionOwner()) {
+        const contract = { water: 'ordinaryPaymentDetails', air: 'airPaymentDetails', bidet: 'naverPaymentDetails' }[previous.billingLinkedContract];
+        if (contract) {
+          this.context.billingVerified = true;
+          this.context.product = { water: '직수 정수기', air: '공기청정기', bidet: '비데' }[previous.billingLinkedContract];
+          entry = contract;
         }
       }
       if (reuseVisit) {
         Object.assign(this.context, { phoneVerified: true, maskedPhone: previous.maskedPhone,
           serviceVisit: previous.serviceVisit, sameDayVisit: previous.sameDayVisit, subscriptionVisit: previous.subscriptionVisit,
           visitProfile: previous.visitProfile, visitEdits: previous.visitEdits, cancelledVisits: previous.cancelledVisits,
-          visitAddressNeedsDate: previous.visitAddressNeedsDate });
-        if (visitCallbackLink) {
+          visitAddressNeedsDate: previous.visitAddressNeedsDate, verifiedVisitScope: duplicateVisitLink || previous.verifiedVisitScope });
+        if (duplicateVisitLink) {
+          this.context.serviceVisit = duplicateVisitLink;
+          entry = this.visitDetailScreen();
+        } else if (visitCallbackLink) {
           entry = scenario.no === 34 ? 's4' : this.visitDetailScreen();
         } else if (scenario.no === 13) {
           this.showVisitResults();
@@ -16627,6 +16743,13 @@ window.SKIX_PARTNER_CARDS = [
         screen = { ...screen, ...display };
         if (actions) screen.explicitActions = actions;
         if (fields) screen.explicitFields = fields;
+      }
+      if (!properties.demo && this.scenario.no === 3 && (screen.id === 'changeContract' || paymentEditDetails.has(screen.id))) {
+        this.recordPaymentEditEvent('IF_AICC_R008');
+        if (this.demoPaymentEditCase() === 'lookupFailure') {
+          this.execute('paymentEditLookupFailure');
+          return;
+        }
       }
       if (!properties.demo && isBillingContractList(this.scenario.no, screen.id)) {
         const count = this.demoBillingContractCount(this.scenario.no);
@@ -16773,6 +16896,11 @@ window.SKIX_PARTNER_CARDS = [
         }));
       }
       const visitKey = this.context.serviceVisit;
+      if (this.context.duplicateVisit && ([8, 9].includes(no) && ['customMoveDuplicate', 'pairDuplicate'].includes(screen.id)
+        || no === 12 && screen.id === 'S03')) {
+        message.items = this.visitItems(this.context.duplicateVisit).filter(({ title }) =>
+          ['접수번호', '접수제품', '접수증상', '서비스 종류', '방문 예정일'].includes(title));
+      }
       if (no === 13 && ['S03', 'S04'].includes(screen.id) || no === 14 && ['visitDetails', 'S02', 'S10'].includes(screen.id)
         || no === 15 && ['visitDetails', 'S03', 'S04', 'S05'].includes(screen.id) || no === 34 && screen.id === 's4') {
         const key = visitKey ?? (screen.id === 'S04' && no === 13 ? 'bidet' : 'water');
@@ -16915,6 +17043,13 @@ window.SKIX_PARTNER_CARDS = [
           { title: account ? '계좌번호' : '카드번호', detail: masked },
           { title: account ? '이체일' : '결제일', detail: items[2].detail }
         ];
+      }
+      if (no === 39 && screen.id === 's4' && this.context.verifiedMonthReceipt) {
+        message.text = '선택하신 계약의 이번 달 납부가 확인됐어요.';
+        message.items = this.context.verifiedMonthReceipt.map((entry) => ({ ...entry }));
+      }
+      if (no === 7 && screen.id === 'selectedPenaltyUnavailable' && this.context.product) {
+        message.items = [{ title: '선택한 계약', detail: this.context.product }];
       }
       if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(screen.id)) {
         if (this.context.product) message.items = [{ title: '납부 대상', detail: this.context.product }, ...items];
@@ -17279,7 +17414,7 @@ window.SKIX_PARTNER_CARDS = [
     }
 
     availableVisits() {
-      const keys = this.context.visitProfile === 'single' ? ['water']
+      const keys = this.context.verifiedVisitScope ? [this.context.verifiedVisitScope] : this.context.visitProfile === 'single' ? ['water']
         : this.context.visitProfile === 'multiple' ? Object.keys(serviceVisits) : ['water', 'bidet'];
       return keys.filter((key) => !this.context.cancelledVisits?.includes(key)).sort((left, right) =>
         this.serviceVisitDate(left).localeCompare(this.serviceVisitDate(right))
@@ -17383,7 +17518,18 @@ window.SKIX_PARTNER_CARDS = [
           const updated = this.#editedPaymentMethods[id];
           const current = updated ?? `${method.replace(/^출금유형 /, '')} · ${instrument}`;
           const contract = id === 'bundlePaymentDetails' ? '정수기·공기청정기 묶음' : message.items[0].title;
-          this.context.paymentEdit = { id, contract, current, day };
+          const summary = message.items.find(({ title }) => title === '청구·납부');
+          const testCase = this.demoPaymentEditCase();
+          const bundled = id === 'bundlePaymentDetails';
+          const naver = id === 'naverPaymentDetails';
+          const paid = Boolean(summary?.detail.includes('당월 요금 납부 여부 납부 완료')) || bundled && testCase === 'paidBundle';
+          const arrears = naver ? testCase === 'naverArrears' ? 3 : 2 : 0;
+          if (summary && bundled && paid) summary.detail = summary.detail.replace('당월 요금 납부 여부 납부 미완료', '당월 요금 납부 여부 납부 완료');
+          if (naver) {
+            if (testCase === 'naverArrears' && summary) summary.detail = summary.detail.replace('33,800원', '50,700원');
+            message.items.push({ title: '미납 회차', detail: `${arrears}회` });
+          }
+          this.context.paymentEdit = { id, contract, current, day, bundled, naver, paid, arrears };
           if (updated) record.detail = `${updated}\n${day}`;
         }
       } else if (id === 'naverArrearsApplication') {
@@ -17402,8 +17548,29 @@ window.SKIX_PARTNER_CARDS = [
       } else if (id === 'S08' && newMethod) {
         message.items = [{ title: '대상 계약', detail: target.contract },
           ...(target.current ? [{ title: '변경 전 결제수단', detail: target.current }] : []), ...message.items];
-        if (target.id) this.#editedPaymentMethods = { ...this.#editedPaymentMethods, [target.id]: newMethod };
       }
+    }
+
+    recordPaymentEditEvent(event) {
+      this.context.paymentEditEvents = [...(this.context.paymentEditEvents ?? []), event];
+    }
+
+    finishPaymentEdit(source) {
+      const card = source === 'S04';
+      const operation = card ? 'IF_AICC_P006' : 'IF_AICC_P007';
+      this.recordPaymentEditEvent(operation);
+      if (this.demoPaymentEditCase() === (card ? 'cardSaveFailure' : 'cmsSaveFailure')) {
+        this.execute('paymentEditSaveFailure');
+        return;
+      }
+      const target = this.context.paymentEdit;
+      const payment = this.context.payment;
+      if (target?.id && payment) {
+        const method = payment.account ? '계좌 자동이체 · ' + payment.bank : payment.title + ' 자동납부';
+        this.#editedPaymentMethods = { ...this.#editedPaymentMethods, [target.id]: `${method} · ${payment.masked}` };
+      }
+      this.recordPaymentEditEvent('IF_AICC_P021');
+      this.execute('S08');
     }
 
     deliveryOrderEntry() {
@@ -17803,10 +17970,13 @@ window.SKIX_PARTNER_CARDS = [
         else this.sayBot('문의 내용을 먼저 알려주시면 적합한 상담을 안내할게요.');
         return this.getState();
       }
+      if (monthlyPaymentIntent.test(query) && this.publicScenarios.some(({ no }) => no === 1)) return this.start(1, query);
       const candidates = rankedScenarios(this.publicScenarios.filter(({ screens }) => screens[0]?.kind !== 'internal-only'), query);
       const first = candidates[0];
       const next = candidates[1];
-      if (first && first.score >= 6 && (!next || first.score >= 200 || first.score - next.score > 0.015)) return this.start(first.scenario.no, query);
+      if (first && first.score >= 6 && (!next || first.score >= 200 || first.score - next.score > 0.015)) {
+        return this.start(first.scenario.no === 3 ? 1 : first.scenario.no, query);
+      }
       this.remember();
       this.sayUser(query);
       const possible = candidates.filter(({ score }) => score >= Math.max(1, (first?.score ?? 0) - 4));
@@ -18061,7 +18231,10 @@ window.SKIX_PARTNER_CARDS = [
         this.context.modifiedAddress = values.주소 || values['배송 주소'] || this.context.modifiedAddress;
       }
       if (no === 35 && ['s1', 'serviceOwnedKind'].includes(screen)) this.context.serviceKind = label;
-      if (screen === 's1' && no === 39) this.context.paymentKind = label;
+      if (no === 39) {
+        if (screen === 's1') this.context.paymentKind = label;
+        if (screen === 's2') this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
+      }
       if (screen === 's1' && no === 44) this.context.installationKind = label;
       if (no === 43 && ['giftLookup', 'giftChangeLookup', 'giftSupportLookup'].includes(screen)) {
         const key = normalize(values['계약 또는 제품명']);
@@ -18238,6 +18411,7 @@ window.SKIX_PARTNER_CARDS = [
       }
       if (no === 47) {
         if (values['계약 또는 제품명']) {
+          this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
           this.context.refundContract = prepaidRefundContractDisplay(values['계약 또는 제품명']);
           this.context.refundSelectedPayment = undefined;
         }
@@ -18256,6 +18430,7 @@ window.SKIX_PARTNER_CARDS = [
         }
       }
       if (no === 48) {
+        if (values['계약 또는 제품명']) this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
         if (screen === 'receiptLookup') {
           const contract = values['계약 또는 제품명'];
           this.context.receiptSettingKey = /^SK-261125-048$/i.test(contract) ? 'SK-261125-048' : undefined;
@@ -18406,6 +18581,11 @@ window.SKIX_PARTNER_CARDS = [
       return count === 1 && !auditFlows[no]?.screens?.[screen]?.singleContract ? undefined : count;
     }
 
+    demoPaymentEditCase() {
+      if (this.#sessionIdentity?.name !== demoIdentity.name) return undefined;
+      return demoPaymentEditCases[normalize(this.#sessionIdentity.phone)];
+    }
+
     applyVerifiedIdentity() {
       const { name, phone } = this.#sessionIdentity;
       const no = this.scenario.no;
@@ -18478,7 +18658,8 @@ window.SKIX_PARTNER_CARDS = [
           return;
         }
         // The demo contract holder and a service address's eligibility are separate checks.
-        if (!this.isKnownSessionOwner() && !demoContractCount && ![8, 9, 12].includes(no)) {
+        const changeDemo = billingLookup && no === 3 && this.demoPaymentEditCase();
+        if (!this.isKnownSessionOwner() && !demoContractCount && !changeDemo && ![8, 9, 12].includes(no)) {
           const rejected = failure ?? authFailures[no]?.[source];
           if (rejected && rejected !== source) {
             this.execute(rejected);
@@ -18491,11 +18672,19 @@ window.SKIX_PARTNER_CARDS = [
           return;
         }
         this.applyVerifiedIdentity();
+        if (no === 1 && billingLookup && monthlyPaymentIntent.test(this.context.request)) {
+          target = 'monthlyPaymentList';
+        }
+        if (no === 7 && billingLookup && penaltyIntent.test(this.context.request)) target = 'S04';
         if (demoContractCount >= 5) {
           this.execute(target);
           return;
         }
         if (billingLookup) this.context.billingVerified = true;
+      }
+      if (no === 3 && target === 'S08' && ['S04', 'S05'].includes(source)) {
+        this.finishPaymentEdit(source);
+        return;
       }
       if (no === 28) this.saveCustomerChange(source, target);
       if (no === 4 && target === 'chargeContract' && this.context.carePaymentReturn) {
@@ -18513,8 +18702,8 @@ window.SKIX_PARTNER_CARDS = [
       }
     }
 
-    openAuth(method, target) {
-      this.context.auth = { method, target, source: this.screen.id, failure: this.screen.auth?.failure };
+    openAuth(method, target, source = this.screen.id) {
+      this.context.auth = { method, target, source, failure: this.screen.auth?.failure };
       const signing = method === 'PASS 전자서명';
       const transfer = [4, 5].includes(this.scenario.no) ? '계좌이체' : '자동이체';
       this.synthetic(signing
@@ -18523,6 +18712,20 @@ window.SKIX_PARTNER_CARDS = [
         id: '$auth', condition: method,
         actions: [[signing ? '전자서명 확인' : '본인인증 확인', '$authSuccess'], ['취소', '$authCancel']]
       });
+    }
+
+    failPass(auth) {
+      this.context.passFailures = (this.context.passFailures ?? 0) + 1;
+      if (this.context.passFailures > passRetryLimit) {
+        this.context.auth = undefined;
+        this.synthetic('인증 시도 횟수를 초과했어요. 추가 문의가 있으세요?', {
+          id: 'passRetryLimit', kind: 'exception', actions: [['추가 문의', '$menu'], ['상담 종료', '$finish']]
+        });
+        return;
+      }
+      const actions = [['다시 인증하기', '$retryPass']];
+      if (this.scenario.no === 3 && ['S04', 'S05'].includes(auth.source)) actions.push(['정보 다시 입력', auth.source]);
+      this.synthetic(`${auth.method}을 완료하지 못했어요. 다시 시도해 주세요.`, { id: 'passRetry', kind: 'exception', actions });
     }
 
     execute(target, label = '', values = {}) {
@@ -18572,7 +18775,7 @@ window.SKIX_PARTNER_CARDS = [
           } else {
             this.synthetic('지금은 상담사 운영시간이 아니에요. 전화 상담을 요청하시면 운영시간에 상담을 이어갈 수 있어요.', {
               id: '$handoff', kind: 'handoff', items: [...items, { title: '상담사 운영시간', detail: '평일 09:00–18:00' }],
-              actions: [['상담사 전화 예약', '$callbackIntake'], ['다른 문의', '$menu']]
+              actions: [['서비스 접수', '@12'], ['상담사 전화 예약', '$callbackIntake'], ['다른 문의', '$menu']]
             });
           }
           break;
@@ -18592,8 +18795,26 @@ window.SKIX_PARTNER_CARDS = [
           break;
         case '$authSuccess': {
           const auth = this.context.auth;
+          if (no === 3 && ['S04', 'S05'].includes(auth.source) && this.demoPaymentEditCase() === 'authFailure') {
+            this.failPass(auth);
+            break;
+          }
           this.context.auth = undefined;
+          this.context.passFailures = 0;
           this.completePass(auth);
+          break;
+        }
+        case '$retryPass': {
+          const { method, target: next, source } = this.context.auth;
+          this.openAuth(method, next, source);
+          break;
+        }
+        case '$paymentEditEligibility': {
+          const { naver, arrears, paid, bundled } = this.context.paymentEdit ?? {};
+          if (!this.context.paymentEdit) this.execute('paymentEditLookupFailure');
+          else if (naver && arrears < 3) this.execute('naverContract');
+          else if (paid) this.execute(bundled ? 'applyNextMonthBundle' : 'applyNextMonth');
+          else this.execute(bundled ? 'applyThisMonth' : 'applyThisMonthSingle');
           break;
         }
         case '$resumeCareVisit':
@@ -18602,23 +18823,22 @@ window.SKIX_PARTNER_CARDS = [
           this.execute('overduePaid');
           break;
         case '$authFailure': {
-          const { source, target: next, method, failure: configuredFailure } = this.context.auth;
-          const failure = configuredFailure ?? authFailures[no]?.[source];
-          this.context.auth = undefined;
-          if (failure) {
-            this.execute(failure);
+          this.failPass(this.context.auth);
+          break;
+        }
+        case '$authCancel': {
+          const auth = this.context.auth;
+          if (no === 3 && ['S04', 'S05'].includes(auth?.source)) {
+            this.context.auth = undefined;
+            this.context.payment = undefined;
+            this.execute(auth.source);
           } else {
-            this.synthetic(`${method}을 완료하지 못했어요. 다시 시도하거나 상담 메뉴로 돌아갈 수 있어요.`, {
-              actions: [[`${method} 다시 시도`, next], ['다른 문의', '$menu']]
-            });
+            this.goBack();
+            this.goBack();
+            this.sayBot('인증을 취소했어요. 다시 시도할 수 있어요.', { status: '인증 안내' });
           }
           break;
         }
-        case '$authCancel':
-          this.goBack();
-          this.goBack();
-          this.sayBot('인증을 취소했어요. 다시 시도할 수 있어요.', { status: '인증 안내' });
-          break;
         case '$nativeSmsConsent':
           this.context.nativeSmsConsent = true;
           this.context.nativeSmsBusiness = false;
@@ -18903,6 +19123,20 @@ window.SKIX_PARTNER_CARDS = [
         case '$visitResults':
           this.showVisitResults();
           break;
+        case '$singleMoveDuplicate':
+        case '$pairedMoveDuplicate':
+          this.context.duplicateVisit = target === '$pairedMoveDuplicate' || no === 8 ? 'split' : 'bidet';
+          this.execute(target === '$pairedMoveDuplicate' ? 'pairDuplicate' : 'customMoveDuplicate');
+          break;
+        case '$checkDuplicateAs': {
+          const product = this.context.serviceProduct;
+          const symptom = normalize(this.context.serviceSymptom);
+          const dupe = normalize(product?.detail || product?.model) === 'wpu1000'
+            && ['정수 출수 안 됨', '물이 나오지 않아요', '정수기에서 물이 나오지 않아요'].some((text) => normalize(text) === symptom);
+          if (dupe) this.context.duplicateVisit = 'water';
+          this.execute(dupe ? 'S03' : 'S04');
+          break;
+        }
         case '$visitSingleCustomer':
           this.context.visitProfile = 'single';
           this.showVisitResults();
@@ -19267,7 +19501,7 @@ window.SKIX_PARTNER_CARDS = [
     { id: 4, label: "4차", phase: "별도 검토", note: "별도 검토" },
   ].filter(({ id }) => !phaseOne || id === 1);
   const recordPickers = new Map([
-    [["1:S02", "2:S02", "3:changeContract", "4:chargeContract", "5:arrearsContract", "7:S02", "7:S04", "10:S03"], ["contract", "계약 선택"]],
+    [["1:S02", "1:monthlyPaymentList", "2:S02", "3:changeContract", "4:chargeContract", "5:arrearsContract", "7:S02", "7:S04", "10:S03"], ["contract", "계약 선택"]],
     [["13:S02", "14:S01", "15:S02", "34:visitList"], ["appointment", "방문 접수 선택"]],
     [["16:S02", "17:S02", "38:orderSelect", "46:virtualRefundOrder", "46:cardRefundOrder"], ["order", "배송·설치 주문 선택"]],
   ].flatMap(([keys, picker]) => keys.map((key) => [key, picker])));
