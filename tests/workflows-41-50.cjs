@@ -7,12 +7,13 @@ const vm = require("node:vm");
 function begin(no, now) {
   const sandbox = vm.createContext({ window: {} });
   if (now) {
+    const currentTime = typeof now === "function" ? now : () => now;
     sandbox.Date = class extends Date {
       constructor(...args) {
-        super(...(args.length ? args : [now]));
+        super(...(args.length ? args : [currentTime()]));
       }
       static now() {
-        return Date.parse(now);
+        return Date.parse(currentTime());
       }
     };
   }
@@ -57,8 +58,9 @@ test("41 routes the excluded oven away from Kyungdong and masks the contact SMS 
   assert.equal(value(confirmation, "받는 번호"), "010-••••-5678");
 });
 
-test("42 collects a reason after the irreversible opt-out confirmation", () => {
-  const chat = begin(42);
+test("42 accepts a confirmed opt-out just before the Seoul expiry month and keeps the registered result available", () => {
+  let now = "2026-11-30T14:59:59Z";
+  const chat = begin(42, () => now);
   go(chat, "자동연장 거부");
   go(chat, "대상 계약 확인");
   assert.match(approve(chat).messages.at(-1).text, /되돌릴 수 없어요/);
@@ -67,9 +69,44 @@ test("42 collects a reason after the irreversible opt-out confirmation", () => {
   assert.equal(go(chat, "연장 거부 등록", { "연장 거부 사유": "" }).screen.id, "optOutReason");
   go(chat, "연장 거부 등록");
   assert.equal(value(go(chat, "멤버십 상태 확인"), "자동연장"), "제외");
+  now = "2026-11-30T15:00:00Z";
   chat.start(42);
   go(chat, "연장 여부 확인");
   assert.equal(go(chat, "연장 상태 확인").screen.id, "optOutStatus");
+});
+
+test("42 shows the closed opt-out period at and after the Seoul expiry month", () => {
+  for (const now of ["2026-11-30T15:00:00Z", "2026-12-31T15:00:01Z"]) {
+    const chat = begin(42, now);
+    go(chat, "자동연장 거부");
+    go(chat, "대상 계약 확인");
+    const closed = approve(chat);
+    assert.equal(closed.screen.id, "optOutDeadline");
+    assert.equal(value(closed, "만료 예정월"), "2026년 12월");
+    assert.equal(value(closed, "거부 접수기간"), "종료");
+    assert.equal(value(closed, "자동연장"), undefined);
+    assert.deepEqual(Array.from(closed.actions, ({ label }) => label), ["상담사 연결", "다른 문의"]);
+    assert.equal(closed.fields.length, 0);
+    chat.start(42);
+    go(chat, "연장 여부 확인");
+    assert.equal(go(chat, "연장 상태 확인").screen.id, "optOutDeadline");
+  }
+});
+
+test("42 rechecks the opt-out deadline on submission without registering a late request", () => {
+  let now = "2026-11-30T14:59:59Z";
+  const chat = begin(42, () => now);
+  go(chat, "자동연장 거부");
+  go(chat, "대상 계약 확인");
+  approve(chat);
+  go(chat, "원복 불가 안내 확인");
+  assert.equal(go(chat, "자동연장 거부에 동의").screen.id, "optOutReason");
+  now = "2026-11-30T15:00:00Z";
+  assert.equal(go(chat, "연장 거부 등록").screen.id, "optOutDeadline");
+  now = "2026-11-30T14:59:59Z";
+  chat.start(42);
+  go(chat, "연장 여부 확인");
+  assert.equal(go(chat, "연장 상태 확인").screen.id, "s3");
 });
 
 test("42 blocks unknown membership and keeps the selected termination request", () => {
@@ -197,6 +234,11 @@ test("44 resolves a shared verified number by registered address and carries the
   go(chat, "동의하고 계속");
   const { verification } = go(chat, "인증번호 받기", { "휴대폰 번호": "010-0000-0009" });
   go(chat, "확인", { 인증번호: verification.code });
+  const addressMismatch = go(chat, "등록 고객 조회", { "등록된 사용 주소": "서울 영등포구 여의도동 103호" });
+  assert.equal(addressMismatch.screen.id, "installationAddressMismatch");
+  assert.equal(value(addressMismatch, "보유 제품"), undefined);
+  assert.doesNotMatch(JSON.stringify(addressMismatch.messages), /103호/);
+  assert.equal(go(chat, "등록 주소 다시 입력").screen.id, "installationRegisteredAddress");
   const match = go(chat, "등록 고객 조회");
   assert.equal(value(match, "보유 제품"), "직수 정수기 · WPU-1000");
   assert.equal(value(match, "연락처"), "010-••••-0009");
@@ -207,6 +249,27 @@ test("44 resolves a shared verified number by registered address and carries the
   assert.equal(reinstall.scenario.no, 9);
   assert.ok(reinstall.actions.every(({ label }) => !/휴대폰 확인|인증번호 받기/.test(label)));
   assert.equal(reinstall.actions.find(({ label }) => label === "앞서 확인한 제품 선택")?.card?.title, "식기세척기 DWA-2000");
+});
+
+test("44 allows correcting a rejected applicant only through a fresh SMS verification", () => {
+  const chat = begin(44, "2026-11-26T09:00:00+09:00");
+  go(chat, "재설치 방문");
+  go(chat, "설치 환경 확인", { "제품명 또는 모델명": "식기세척기" });
+  go(chat, "계속하기");
+  go(chat, "재설치 방문 접수");
+  go(chat, "재설치 방문 요청", { "휴대폰 번호": "010-0000-0009" });
+  go(chat, "등록 고객 확인");
+  go(chat, "휴대폰 확인");
+  go(chat, "동의하고 계속");
+  const rejected = go(chat, "인증번호 받기", { 이름: "김다른", "휴대폰 번호": "010-0000-0009" });
+  const noMatch = go(chat, "확인", { 인증번호: rejected.verification.code });
+  assert.equal(noMatch.screen.id, "installationCustomerMismatch");
+  assert.equal(value(noMatch, "보유 제품"), undefined);
+  assert.equal(go(chat, "등록 정보 다시 확인").screen.id, "$auditSmsConsent");
+  go(chat, "동의하고 계속");
+  const corrected = go(chat, "인증번호 받기", { "휴대폰 번호": "010-0000-0009" });
+  assert.equal(go(chat, "확인", { 인증번호: corrected.verification.code }).screen.id, "installationRegisteredAddress");
+  assert.equal(value(go(chat, "등록 고객 조회"), "보유 제품"), "직수 정수기 · WPU-1000");
 });
 
 test("45 calculates a nonstandard estimate but requires verified remaining months before payment", () => {

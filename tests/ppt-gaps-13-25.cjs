@@ -175,3 +175,109 @@ test("giro changes allow three distinct contracts, enforce group membership and 
   assert.equal(row(evidence, "증빙 발행 요청"), "증빙 발행도 함께 확인");
   assert.equal(row(choose(chat, "상담 문의하기"), "증빙 발행 요청"), "증빙 발행도 함께 확인");
 });
+
+test("19 previews and requests AlimTalk delivery to the new confirmed registered phone", () => {
+  const chat = start(28);
+  phone(chat);
+  choose(chat, "계약자 휴대폰");
+  choose(chat, "PASS 본인인증", { "휴대폰 번호": "010-0000-2828" });
+  assert.equal(row(choose(chat, "본인인증 확인"), "계약자 휴대폰 번호"), "010-••••-2828");
+  assert.equal(chat.start(19).screen.id, "s1");
+  choose(chat, "계약서·계약정보확인서");
+  choose(chat, "계약정보확인서");
+  assert.equal(row(contract(chat, "직수 정수기"), "등록 휴대폰 번호"), "010-••••-2828");
+  assert.equal(row(choose(chat, "등록된 번호로 알림톡 받기"), "수신처"), "010-••••-2828");
+});
+
+test("19 and 24 retain the unresolved virtual-account contract instead of opening an unrelated list", () => {
+  for (const [no, input, button, destination] of [
+    [19, "가상계좌확인서", "요금 납부로 이동", "virtualPaymentUnavailable"],
+    [24, "가상계좌확인서 받기", "미납요금 확인", "fixedAccountArrearsUnavailable"]
+  ]) {
+    const chat = start(no);
+    phone(chat);
+    choose(chat, input);
+    assert.equal(row(contract(chat, "SK-261125-058"), "대상 계약"), "SK-••••-5058");
+    const preview = choose(chat, button);
+    assert.equal(preview.screen.id, destination);
+    assert.equal(preview.scenario.no, no);
+    assert.equal(row(preview, "대상 계약"), "SK-••••-5058");
+    assert.ok(preview.actions.some(({ label }) => label === "상담사 연결"));
+  }
+});
+
+test("20 validates the offered inquiry choices and dates, and lists all distinct contracts on the request", () => {
+  const chat = start(20);
+  phone(chat);
+  choose(chat, "계약 선택하기");
+  const details = choose(chat, "확인", { "조회할 계약": "직수 정수기, WPU-1000，공기청정기" });
+  assert.equal(row(details, "대상 계약"), "직수 정수기 · 공기청정기");
+  const today = details.fields.find(({ label }) => label === "희망 회수일").sample;
+  const invalid = choose(chat, "해약 사유와 회수일 확인", {
+    "해약 유형": "없는 유형", "해약 사유": "분류되지 않은 사유", "희망 회수일": "2000-01-01"
+  });
+  assert.equal(invalid.screen.id, "s3");
+  assert.ok(invalid.fields.every(({ error }) => error));
+  const channel = choose(chat, "해약 사유와 회수일 확인", {
+    "해약 유형": "구독 해약", "해약 사유": "이용 종료", "희망 회수일": today
+  });
+  assert.equal(channel.screen.id, "terminationInquiryCombinedChannel");
+  choose(chat, "이메일");
+  const request = choose(chat, "발송 요청", { "이메일 주소": "audit@example.com" });
+  assert.equal(row(request, "대상 계약"), "직수 정수기 · 공기청정기");
+  assert.equal(row(request, "해약 사유"), "제품 이용 종료");
+  assert.equal(row(request, "희망 회수일"), today);
+});
+
+test("21 exposes each known contract status when finalization stages are mixed", () => {
+  const chat = start(21);
+  phone(chat);
+  const review = contract(chat, "직수 정수기, SK-261125-022, SK-261125-023");
+  assert.equal(review.screen.id, "returnMixedStatus");
+  assert.equal(row(review, "직수 정수기"), "해약 확정");
+  assert.equal(row(review, "SK-••••-5022"), "제품 회수 완료 · 해약 미확정");
+  assert.equal(row(review, "SK-••••-5023"), "제품 회수 전");
+  assert.ok(review.actions.every(({ label }) => !["알림톡", "이메일", "팩스"].includes(label)));
+  choose(chat, "계약 다시 선택");
+  assert.equal(row(contract(chat, "직수 정수기, 공기청정기"), "대상 계약"), "직수 정수기 · 공기청정기");
+});
+
+test("25 rejects non-giro contracts in either group position, including the representative", () => {
+  for (const [first, second] of [["SK-261125-025", "직수 정수기"], ["직수 정수기", "SK-261125-025"]]) {
+    const chat = start(25);
+    phone(chat);
+    contract(chat, "직수 정수기");
+    choose(chat, "한 장으로 받기");
+    const blocked = choose(chat, "확인", {
+      "첫 번째 계약": first, "두 번째 계약": second, "대표 계약": "SK-261125-025"
+    });
+    assert.equal(blocked.screen.id, "giroMergeIneligible");
+    assert.ok(blocked.actions.every(({ label }) => !["우편", "이메일"].includes(label)));
+    assert.equal(choose(chat, "계약 다시 선택").screen.id, "giroMergeContracts");
+  }
+});
+
+test("26 scopes mismatch recovery to selected contracts and 27 distinguishes a nonrepresentative member", () => {
+  const merge = start(26);
+  phone(merge);
+  choose(merge, "계약 선택하기");
+  assert.equal(choose(merge, "확인", {
+    "첫 번째 계약": "직수 정수기", "두 번째 계약": "SK-261125-027", "대표 계약": "직수 정수기"
+  }).screen.id, "s4");
+  const scope = choose(merge, "결제정보 변경");
+  assert.deepEqual(Array.from(scope.actions, ({ label }) => label), ["직수 정수기 선택", "SK-••••-5027 선택", "뒤로"]);
+  const unavailable = choose(merge, "SK-••••-5027 선택");
+  assert.equal(unavailable.screen.id, "mergePaymentEditUnavailable");
+  assert.equal(row(unavailable, "선택한 계약"), "SK-••••-5027");
+  choose(merge, "다른 계약 선택");
+  const edit = choose(merge, "직수 정수기 선택");
+  assert.equal(edit.scenario.no, 3);
+  assert.equal(edit.screen.id, "ordinaryPaymentDetails");
+  assert.match(row(edit, "직수 정수기"), /WPU-1000/);
+
+  const split = start(27);
+  phone(split);
+  assert.equal(contract(split, "ACL-1000").screen.id, "splitNotRepresentative");
+  assert.equal(choose(split, "대표 계약 다시 입력").screen.id, "splitLookup");
+  assert.equal(contract(split, "CT-250601-001").screen.id, "s2");
+});

@@ -64,6 +64,9 @@
     visitPurpose === "전체 필터 교체" && partsUsed && collectionCycle === 993)
     .map(({ contract: suffix }) => contractCase("switchRefundVerified", suffix));
   const withdrawalPayment = { month: "2026년 11월", amount: "87,500원" };
+  const membershipExpiryMonth = "2026-12";
+  const [membershipExpiryYear, membershipExpiryMonthNumber] = membershipExpiryMonth.split("-").map(Number);
+  const membershipExpiry = detail("만료 예정월", `${membershipExpiryYear}년 ${membershipExpiryMonthNumber}월`);
   const coveredPeriod = (contractDay) => {
     const lastOfPrevious = new Date(Date.UTC(seoulYear, seoulMonth - 1, 0)).getUTCDate();
     const lastOfCurrent = new Date(Date.UTC(seoulYear, seoulMonth, 0)).getUTCDate();
@@ -78,6 +81,11 @@
       detail("정기 결제일", `매월 ${day}일`), detail("당월 납부 여부", isPaid ? "납부" : "미납")
     ], isPaid ? [] : [["미납요금 납부", "@5"], ["결제정보 변경", "@3"]]);
   };
+  const arrearsCaseContract = detail("대상 계약", "SK-••••-5040");
+  const arrearsCaseDay = paymentDay(20, false);
+  const arrearsCaseActions = [
+    ["선택한 계약 상담 요청", "$handoff"], ["다른 계약 확인", "s2"], ["뒤로", "payment20"]
+  ];
 
   const prepaidRates = [4, 6, 8, 10, 12];
   const prepaidQuotes = Object.fromEntries(prepaidRates.slice(1).map((rate, index) => {
@@ -111,7 +119,10 @@
           actions: [["전월분 받기", "documentAuthority"], ["다음에 요청하기", "$finish"]]
         },
         s3: { message: "서류를 받을 계약을 확인해 주세요.", fields: contract, items: [], actions: [["계약 확인", "documentLookup"]], lookupOnSubmit: true },
-        documentLookup: resolved("s4", [knownProduct("s5"), contractCase("s5", "048")]),
+        documentLookup: resolved("documentContractNotFound", [knownProduct("s5"), contractCase("s5", "048")]),
+        documentContractNotFound: handoff("입력하신 계약에 발송할 서류를 확인하지 못했어요. 계약번호나 제품명을 다시 확인해 주세요.", [
+          ["계약 다시 입력", "s3"], ["상담 요청 안내", "$handoff"], ["여기서 마치기", "$finish"]
+        ]),
         documentAuthority: choice("개인과 개인사업자 계약은 계약자 본인이 서류를 요청할 수 있어요.", [
           ["계약자 본인", "documentAuth"], ["계약자 아님", "s4"]
         ]),
@@ -186,14 +197,23 @@
         ]),
         s5: { message: `${seoulMonth}월은 이 계약의 구독료 면제 프로모션이 적용되는 달이에요.`,
           items: [detail("당월 청구 금액", "0원"), detail("확인된 면제 사유", "구독료 면제 프로모션 적용 기간")] },
-        s7: { ...coveredPeriod(25), resolve: { rules: [contractCase("paymentPeriod12", "039"), contractCase("paymentPeriod18", "040")] } },
+        s7: { ...coveredPeriod(25), resolve: { rules: [contractCase("paymentPeriod12", "039"), contractCase("paymentPeriod18", "040"),
+          contractCase("contractClosed", "042")] } },
         paymentPeriod12: coveredPeriod(12),
         paymentPeriod18: coveredPeriod(18),
         payment10: { ...paymentDay(10, true), ...(seoulDay >= 10 ? {
           message: `${seoulMonth}월 납부가 확인된 상태예요. 납부 금액과 방법은 상담에서 확인하실 수 있어요.`,
           actions: [["납부 상세 문의", "$handoff"]]
         } : {}) },
-        payment20: paymentDay(20, false),
+        payment20: {
+          ...arrearsCaseDay,
+          items: [arrearsCaseContract, ...arrearsCaseDay.items, ...(seoulDay >= 20 ? [detail("미납 금액", "상담사 확인 필요")] : [])],
+          actions: seoulDay >= 20 ? [["미납요금 납부", "payment20PayReview"], ["결제정보 변경", "payment20ChangeReview"], ["다른 계약 확인", "s2"]] : [["다른 계약 확인", "s2"]]
+        },
+        payment20PayReview: { ...handoff("선택하신 계약의 미납 금액과 납부 방법을 확인하려면 상담사에게 문의해 주세요.", arrearsCaseActions),
+          items: [arrearsCaseContract, detail("확인할 내용", "미납 금액 및 납부 방법")] },
+        payment20ChangeReview: { ...handoff("선택하신 계약의 결제정보를 바꾸려면 상담사에게 변경 가능 여부를 확인해 주세요.", arrearsCaseActions),
+          items: [arrearsCaseContract, detail("확인할 내용", "결제정보 변경")] },
         s8: { actions: [["가상계좌 입금 처리 확인", "depositConditions"], ["환불 등록·이력 문의", "@47"], ["상담 요청", "$handoff"]] },
         contractClosed: result("이 계약은 종료됐어요. 종료일 이후 정기 구독료는 청구되지 않아요.", [
           detail("계약 상태", "종료"), detail("계약 종료일", "2026년 10월 31일"), detail("당월 구독료", "0원")
@@ -317,6 +337,7 @@
       }
     },
     42: {
+      membershipExpiryMonth,
       screens: {
         s1: { actions: [["연장 여부 확인", "membershipLookup"], ["자동연장 거부", "extensionLookup"], ["멤버십 해약 문의", "terminationLookup"], ["교체 구독 상담", "replacementLookup"]] },
         membershipLookup: lookup("확인할 멤버십 계약을 입력해 주세요.", contract, "연장 상태 확인", "renewalAuth"),
@@ -339,23 +360,35 @@
         ], [["미납요금 확인", "@5"]]),
         E7: {
           message: "자동연장을 거부하면 현재 만료월까지 이용할 수 있어요. 만료 처리에는 위약금이 없으며 정상 연장 상태로 되돌릴 수 없어요.",
-          items: [detail("만료 예정월", "2026년 12월")],
+          items: [membershipExpiry],
           actions: [["원복 불가 안내 확인", "s4"], ["유지하기", "$finish"]]
         },
         s3: {
           message: "멤버십은 최초 설치일부터 최대 7년까지 연장할 수 있어요. 갱신 시점에 미납이 없으면 자동으로 연장돼요. 만료 2개월 전에 알림톡을 보내드리며, 연장을 원하지 않으시면 만료월 전에 요청해 주세요.",
+          items: [membershipExpiry, detail("갱신 상태", "자동연장 예정")],
           addActions: [["자동연장 거부 검토", "E7"], ["교체 구독 상담", "s7"]]
         },
-        s4: { actions: [["자동연장 거부에 동의", "optOutReason"], ["유지하기", "$finish"]] },
+        s4: {
+          message: `자동연장을 거부하면 ${membershipExpiry.detail}에 멤버십이 만료돼요. 거부 처리를 완료한 뒤에는 기존 상태로 되돌릴 수 없어요. 계속할까요?`,
+          actions: [["자동연장 거부에 동의", "optOutReason"], ["유지하기", "$finish"]]
+        },
         optOutReason: input("멤버십 연장을 원하지 않으시는 이유를 입력해 주세요.", [
           { label: "연장 거부 사유", type: "text", placeholder: "연장을 원하지 않는 이유", sample: "만료 후 이용 계획이 없어요" }
-        ], "연장 거부 등록", "s5"),
+        ], "연장 거부 등록", "$registerMembershipOptOut"),
+        optOutDeadline: {
+          ...handoff("자동연장 거부는 계약 만료월 전에 요청할 수 있어요. 이 계약의 접수 기간은 지났어요. 현재 연장 상태는 상담사에게 확인해 주세요.", [
+            ["상담사 연결", "$handoff"], ["다른 문의", "$menu"]
+          ]),
+          condition: "자동연장 거부 접수기간 경과",
+          items: [membershipExpiry, detail("거부 접수기간", "종료")]
+        },
         s5: {
           message: "멤버십의 자동연장 거부를 등록했어요. 이 계약은 안내한 만료 시점까지 유지돼요.",
+          items: [membershipExpiry, detail("자동연장", "제외")],
           actions: [["멤버십 상태 확인", "optOutStatus"], ["상담 종료", "$finish"]], demo: true
         },
-        optOutStatus: result("이 멤버십은 자동연장 없이 현재 계약 만료월에 종료돼요.", [
-          detail("만료 예정월", "2026년 12월"), detail("자동연장", "제외")
+        optOutStatus: result("자동연장 거부 요청이 등록된 계약이에요.", [
+          membershipExpiry, detail("자동연장", "제외")
         ]),
         s6: {
           advanceOnSubmit: true,
@@ -458,19 +491,25 @@
         ]),
         installationCustomerAuth: {
           ...choice("서비스받으실 분의 등록 휴대폰을 확인할게요.", [["휴대폰 확인", "$auditSms"]]),
-          auth: { success: "installationVerifiedCustomer", failure: "installationCustomerMismatch" }
+          auth: { success: "installationVerifiedCustomer" }
         },
         installationVerifiedCustomer: resolved("installationCustomerMismatch", [{ target: "installationRegisteredAddress", match: "", all: true,
           fields: ["이름", "휴대폰 번호"], patterns: { "이름": "^김매직$", "휴대폰 번호": "^01000000009$" } }]),
         installationRegisteredAddress: lookup("설치할 새 주소와 별도로, 현재 등록되어 있는 제품 사용 주소를 입력해 주세요.", [
           { label: "등록된 사용 주소", type: "text", placeholder: "제품을 사용하던 주소", sample: "서울 영등포구 문래동" }
         ], "등록 고객 조회", "installationCustomerRecord"),
-        installationCustomerRecord: resolved("installationCustomerMismatch", [
+        installationCustomerRecord: resolved("installationAddressMismatch", [
           { target: "installationWaterCustomer", fields: ["등록된 사용 주소"], match: "^(?:서울(?:특별시)?\\s*)?영등포구\\s*문래동$" },
           { target: "installationDishwasherCustomer", fields: ["등록된 사용 주소"], match: "^(?:서울(?:특별시)?\\s*)?영등포구\\s*신길동$" }
         ]),
-        installationCustomerMismatch: handoff("서비스받으실 분의 인증 정보와 등록 주소가 일치하는 제품을 확인하지 못했어요.", [
-          ["설치 환경만 확인", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+        installationCustomerMismatch: {
+          ...handoff("인증한 성함과 휴대폰 번호로 등록된 고객을 확인하지 못했어요. 서비스받으실 분의 등록 정보를 다시 확인해 주세요.", [
+            ["등록 정보 다시 확인", "$retrySmsApplicant"], ["설치 환경만 확인", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+          ]),
+          retryApplicant: "installationCustomerAuth"
+        },
+        installationAddressMismatch: handoff("입력하신 주소와 일치하는 등록 제품을 찾지 못했어요. 제품을 사용하시던 주소를 다시 확인해 주세요.", [
+          ["등록 주소 다시 입력", "installationRegisteredAddress"], ["설치 환경만 확인", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
         ]),
         installationWaterCustomer: result("주소와 일치하는 보유 제품을 찾았어요. 재설치할 제품을 선택해 주세요.", [
           detail("등록 고객", "김○○"), detail("사용 주소", "서울 영등포구 문래동"), detail("연락처", "010-••••-0009"),

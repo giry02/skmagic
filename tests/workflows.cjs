@@ -1046,12 +1046,13 @@ test("termination documents require a verified contract owner and every selected
   const beforeTermination = authenticated(20);
   assert.equal(lookup(beforeTermination, 20, "WPU-1000, 공기청정기").screen.id, "s3");
   assert.equal(chooseAvailable(beforeTermination, "해약 사유와 회수일 확인", {
-    "해약 유형": "구독 해약", "해약 사유": "이용 종료", "희망 회수일": "2026-11-30",
+    "해약 유형": "구독 해약", "해약 사유": "이용 종료",
+    "희망 회수일": beforeTermination.getState().fields.find(({ label }) => label === "희망 회수일").sample,
   }).screen.id, "terminationInquiryCombinedChannel");
   assert.equal(lookup(authenticated(21), 21, "직수 정수기, ACL-1000").screen.id, "returnCombinedChannel");
   assert.equal(lookup(authenticated(21), 21, "직수 정수기, WPU-1000").screen.id, "s2");
   const unconfirmed = lookup(authenticated(21), 21, "직수 정수기, SK-261125-022");
-  assert.equal(unconfirmed.screen.id, "s3");
+  assert.equal(unconfirmed.screen.id, "returnMixedStatus");
   cannotSend(unconfirmed);
 });
 

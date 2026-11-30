@@ -158,8 +158,8 @@ test('29 matches both the contract and service address and distinguishes filter 
     verify(chat);
     return chat;
   };
-  assert.equal(choose(prepare(), '배송 조회', { ...knownContract, '계약 또는 제품명': '모르는 계약' }).screen.id, 's8');
-  assert.equal(choose(prepare(), '배송 조회', { ...knownContract, 주소: '서울 구로구 신도림동' }).screen.id, 's8');
+  assert.equal(choose(prepare(), '배송 조회', { ...knownContract, '계약 또는 제품명': '모르는 계약' }).screen.id, 'filterContractNotFound');
+  assert.equal(choose(prepare(), '배송 조회', { ...knownContract, 주소: '서울 구로구 신도림동' }).screen.id, 'filterContractNotFound');
   const chat = prepare();
   choose(chat, '배송 조회', knownContract);
   const selfCare = choose(chat, '자가교체 대상 확인');
@@ -217,7 +217,7 @@ test('31 verifies the current product independently of a self-reported replaceme
   choose(chat, '보유 제품으로 확인');
   verify(chat);
   const obsolete = choose(chat, '보유 제품 확인', { ...knownContract, 주소: '서울 구로구 신도림동' });
-  assert.equal(obsolete.screen.id, 'replacementUnverified');
+  assert.equal(obsolete.screen.id, 'replacementContractNotFound');
   assert.equal(choose(chat, '보유 제품 다시 확인').screen.id, 'replacementContract');
   const matched = choose(chat, '보유 제품 확인', knownContract);
   assert.equal(stateItems(matched)['등록 제품'], '직수 정수기 · WPU-1000');
@@ -244,7 +244,7 @@ test('34 disambiguates shared phone records with both name and address before sh
     return chat;
   };
   const wrong = choose(prepare(), '접수 확인', { 이름: '다른사람', 주소: sampleAddress });
-  assert.equal(wrong.screen.id, 'visitUnverified');
+  assert.equal(wrong.screen.id, 'visitCustomerNotFound');
   const match = choose(prepare(), '접수 확인', { 이름: '김매직', 주소: sampleAddress });
   assert.equal(match.screen.id, 's4');
   assert.ok(stateItems(match)['접수번호']);

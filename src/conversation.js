@@ -567,7 +567,9 @@
     const group = element("div", "sms-applicant-types");
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", "신청자 유형");
-    const types = [["personal", "개인"], ["business", "개인사업자"]].map(([type, label]) => {
+    const available = [["personal", "개인", "동의하고 계속"], ["business", "개인사업자", "개인사업자로 동의하고 계속"]]
+      .filter(([, , label]) => flow.actions.some((action) => action.label === label));
+    const types = available.map(([type, label]) => {
       const option = button(label, "sms-applicant-type");
       option.dataset.smsType = type;
       option.addEventListener("click", () => {

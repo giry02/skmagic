@@ -30,14 +30,6 @@
   const cardReceiptContract = '^(?:직수\\s*정수기(?:\\s*계약)?|WPU-1000|CT-250601-001)$';
   const airDocumentContract = '(?:공기청정기(?:\\s*계약)?|ACL-1000|CT-250901-001)';
   const inquiryDocumentContracts = `(?:${waterDocumentContract}|${airDocumentContract})`;
-  const calculatedDocumentContracts = '(?:SK-261125-020|SK-261125-021)';
-  const knownDocumentList = (target, label, contracts) => ({
-    target, fields: [label], match: `^${contracts}(?:\\s*,\\s*${contracts})*$`
-  });
-  const hasDocumentContract = (contract) => `(?=.*(?:^|,)\\s*${contract}(?=\\s*(?:,|$)))`;
-  const documentListContains = (target, label, ...contracts) => ({
-    target, fields: [label], match: contracts.map(hasDocumentContract).join('')
-  });
   const documentOutput = (message, target, format) => ({
     ...choice(message, senderChannels),
     items: [{ title: '출력 구분', detail: format }],
@@ -105,7 +97,7 @@
         billContractStatus: resolved('s5', [documentContractRule('billDocuments')]),
         s2: { message: '한 번 받으시겠어요, 정기적으로 받으시겠어요?', actions: [['일회 발송', 'billPeriod'], ['정기 발송일 선택', 'billMonthly']] },
         s3: { message: '[발송 문서]는 등록된 계약자 번호로 알림톡을 보내거나 이메일로 받으실 수 있어요.',
-          items: [{ title: '등록 휴대폰 번호', detail: '[마스킹된 번호]' }],
+          items: [{ title: '등록 휴대폰 번호', detail: '[등록 휴대폰 번호]' }],
           actions: [['등록된 번호로 알림톡 받기', '$delivery'], ['이메일로 받기', '$delivery']], delivery: { target: 's7', useRegisteredNumber: true } },
         s4: { actions: senderChannels, delivery: { target: 's7', useRegisteredNumber: false } },
         s7: { message: documentRequestMessage, demo: true, items: [{ title: '발송 문서', detail: '[발송 문서]' }, { title: '발송 방법', detail: '[발송 방법]' }, { title: '수신처', detail: '[마스킹된 수신처]' }],
@@ -144,7 +136,11 @@
         confirmationDocument: lookupContract('계약정보확인서를 받을 계약번호나 제품명을 입력해 주세요.', 'confirmationDocumentStatus'),
         confirmationDocumentStatus: resolved('s5', [documentContractRule('s3')]),
         virtualDocument: lookupContract('가상계좌확인서를 받을 계약번호나 제품명을 입력해 주세요.', 'virtualDocumentStatus'),
-        virtualDocumentStatus: resolved('s5', [contractCase('s6', '261125-058'), documentContractRule('s4')])
+        virtualDocumentStatus: resolved('s5', [contractCase('s6', '261125-058'), documentContractRule('s4')]),
+        s6: { actions: [['요금 납부로 이동', 'virtualPaymentUnavailable'], ['여기서 마치기', '$finish']] },
+        virtualPaymentUnavailable: handoff('이 계약의 납부 내역을 바로 확인할 수 없어요. 상담사에게 납부 방법을 문의해 주세요.', [
+          ['상담사 연결', '$handoff'], ['다른 계약 확인', 'virtualDocument'], ['다른 문의', '$menu']
+        ])
       }
     },
     20: {
@@ -152,9 +148,11 @@
         s1: { actions: [['휴대폰 확인', '$auditSms']], auth: { success: 'terminationOwner', failure: 's5' } },
         terminationOwner: resolved('s5', [matchIdentity('s2', { 이름: userMatch, '휴대폰 번호': ownerPhoneMatch })]),
         s2: { actions: [['계약 선택하기', 'terminationContracts']] },
-        s3: { advanceOnSubmit: true, message: '해약 신청 전에는 문의내역서를 받을 수 있어요. 해약 유형과 사유, 희망 회수일을 입력해 주세요.', actions: [['해약 사유와 회수일 확인', 'terminationInquiryFormat']], fields: [
-          field('해약 유형', '해약 유형 입력', '구독 해약'), field('해약 사유', '해약 사유 입력', '제품 이용 종료'),
-          field('희망 회수일', 'YYYY-MM-DD', '2026-11-30', 'date')
+        s3: { advanceOnSubmit: true, message: '해약 신청 전에는 문의내역서를 받을 수 있어요. 해약 유형과 사유를 고르고 희망 회수일을 입력해 주세요.',
+          actions: [['해약 사유와 회수일 확인', '$terminationInquiryOutput'], ['다른 사유 확인', '$handoff']], fields: [
+          { ...field('해약 유형', '해약 유형 선택', '구독 해약'), options: ['구독 해약'] },
+          { ...field('해약 사유', '해약 사유 선택', '제품 이용 종료'), options: [{ label: '제품 이용 종료', value: '이용 종료' }] },
+          field('희망 회수일', 'YYYY-MM-DD', undefined, 'date')
         ] },
         s4: documentOutput('해약 위약금 산정내역서를 어떤 방법으로 받으실까요?', 's6', '개별 출력'),
         s6: { message: documentRequestMessage, demo: true, items: [
@@ -162,23 +160,14 @@
         ] },
         terminationContracts: lookup('조회할 계약 또는 제품을 입력해 주세요. 여러 계약은 쉼표로 나눠 적을 수 있어요.', [
           field('조회할 계약', '예: 직수 정수기, 공기청정기', '직수 정수기')
-        ], 'terminationStatus'),
-        terminationStatus: resolved('terminationContractUnknown', [
-          knownDocumentList('terminationKnownStatus', '조회할 계약', `(?:${inquiryDocumentContracts}|${calculatedDocumentContracts})`)
-        ]),
-        terminationKnownStatus: resolved('s3', [
-          documentListContains('terminationMixedStatus', '조회할 계약', inquiryDocumentContracts, calculatedDocumentContracts),
-          documentListContains('terminationFormat', '조회할 계약', calculatedDocumentContracts)
-        ]),
+        ], '$lookupTerminationDocuments'),
         terminationContractUnknown: exception('입력하신 계약 가운데 본인 명의로 확인되지 않는 계약이 있어요. 계약번호나 제품명을 확인해 다시 입력해 주세요.', [
           ['계약 다시 입력', 'terminationContracts'], ['다른 문의', '$menu']
         ]),
         terminationMixedStatus: exception('선택하신 계약은 해약 신청 상태가 달라 같은 내역서로 받을 수 없어요. 같은 상태의 계약을 다시 입력하거나 상담으로 확인해 주세요.', [
           ['계약 다시 선택', 'terminationContracts'], ['상담사 연결', '$handoff']
         ]),
-        terminationFormat: resolved('s4', [documentListContains('terminationCombinedChannel', '조회할 계약', 'SK-261125-020', 'SK-261125-021')]),
         terminationCombinedChannel: documentOutput('선택하신 계약의 해약 위약금 산정내역서를 한 문서로 받을 수 있어요.', 's6', '통합 출력'),
-        terminationInquiryFormat: resolved('terminationInquiryChannel', [documentListContains('terminationInquiryCombinedChannel', '조회할 계약', waterDocumentContract, airDocumentContract)]),
         terminationInquiryChannel: documentOutput('해약 위약금 문의내역서를 어떤 방법으로 받으실까요?', 'terminationInquirySent', '개별 출력'),
         terminationInquiryCombinedChannel: documentOutput('선택하신 계약의 해약 위약금 문의내역서를 한 문서로 받을 수 있어요.', 'terminationInquirySent', '통합 출력'),
         terminationInquirySent: result(documentRequestMessage, deferred, [
@@ -194,17 +183,12 @@
         s3: { message: '제품 회수는 완료됐어요. 아직 해약 확정이 반영되지 않아, 다음 날 확정 여부를 확인한 뒤 확인서를 발급받을 수 있어요.', actions: [['확정 상태 재확인 상담', '$handoff'], ['다른 계약 확인', 'returnContractLookup']] },
         s4: { actions: [['회수 일정 확인', '@36'], ['다른 계약 확인', 'returnContractLookup']] },
         s6: { message: documentRequestMessage, demo: true, items: [{ title: '발송 문서', detail: '해약확인서' }, { title: '출력 구분', detail: '[출력 구분]' }, { title: '수신처', detail: '[마스킹된 수신처]' }] },
-        returnContractLookup: lookupContract('해약확인서를 받을 계약번호나 제품명을 입력해 주세요. 여러 계약은 쉼표로 나눠 적어 주세요.', 'returnStatus'),
-        returnStatus: resolved('returnContractUnknown', [
-          knownDocumentList('returnKnownStatus', contractField.label, `(?:${inquiryDocumentContracts}|SK-261125-022|SK-261125-023)`)
-        ]),
-        returnKnownStatus: resolved('s2', [
-          documentListContains('s4', contractField.label, 'SK-261125-023'),
-          documentListContains('s3', contractField.label, 'SK-261125-022'),
-          documentListContains('returnCombinedChannel', contractField.label, waterDocumentContract, airDocumentContract)
-        ]),
+        returnContractLookup: lookupContract('해약확인서를 받을 계약번호나 제품명을 입력해 주세요. 여러 계약은 쉼표로 나눠 적어 주세요.', '$lookupTerminationDocuments'),
         returnContractUnknown: exception('입력하신 계약 가운데 본인 명의로 확인되지 않는 계약이 있어요. 계약번호나 제품명을 확인해 다시 입력해 주세요.', [
           ['계약 다시 입력', 'returnContractLookup'], ['다른 문의', '$menu']
+        ]),
+        returnMixedStatus: exception('선택하신 계약의 제품 회수와 해약 상태가 달라요. 해약이 확정된 계약만 다시 선택하면 확인서를 받을 수 있어요.', [
+          ['계약 다시 선택', 'returnContractLookup'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
         ]),
         returnCombinedChannel: documentOutput('선택하신 계약의 해약확인서를 한 문서로 받을 수 있어요.', 's6', '통합 출력')
       }
@@ -269,7 +253,11 @@
         s4: { delivery: { target: 's5', useRegisteredNumber: false } },
         s5: { demo: true, message: '지로 고지서 이미지의 발송 요청 내용을 확인했어요. 이미지의 전자납부번호 또는 가상계좌로 납부할 수 있어요. 이미지 출력물은 종이 고지서처럼 은행 창구나 무인수납기에서 사용할 수 없어요.' },
         s6: { demo: true, message: '고정형 가상계좌확인서 발송 요청 내용을 확인했어요. 납부할 때는 확인서에 적힌 고정형 가상계좌 번호를 사용해 주세요.' },
-        s7: { message: '발급된 고정형 가상계좌가 없어요. 미납요금과 가상계좌 발급 안내를 확인할 수 있어요.', actions: [['미납요금 확인', '@5'], ['여기서 마치기', '$finish']] },
+        s7: { message: '이 계약에는 발급된 고정형 가상계좌가 없어요. 미납요금 확인 방법을 안내해 드릴게요.',
+          actions: [['미납요금 확인', 'fixedAccountArrearsUnavailable'], ['여기서 마치기', '$finish']] },
+        fixedAccountArrearsUnavailable: handoff('이 계약의 미납요금을 바로 확인할 수 없어요. 상담사에게 미납요금과 발급 가능 여부를 문의해 주세요.', [
+          ['상담사 연결', '$handoff'], ['다른 계약 확인', 'fixedAccountState'], ['다른 문의', '$menu']
+        ]),
         giroHistory: lookupContract('지로 발송 내역을 확인할 계약번호나 제품명을 입력해 주세요.', 'giroHistoryStatus'),
         giroHistoryStatus: resolved('s8', [contractCase('giroNotEligible', '261125-025'), contractCase('giroNoHistory', '261125-125'),
           contractCase('giroEmailHistory', '261125-124'), documentContractRule('s3', giroPostalContract)]),
@@ -318,8 +306,12 @@
         },
         giroGroup: resolved('giroMergeContracts'),
         giroMergeStatus: resolved('giroGroupUnconfirmed', [knownGroupContracts('giroVerifiedMergeStatus')]),
-        giroVerifiedMergeStatus: resolved('s5', [contractCase('s4', '261125-027', ['첫 번째 계약', '두 번째 계약', '추가할 계약']),
+        giroVerifiedMergeStatus: resolved('s5', [contractCase('giroMergeIneligible', '261125-025', ['첫 번째 계약', '두 번째 계약', '추가할 계약']),
+          contractCase('s4', '261125-027', ['첫 번째 계약', '두 번째 계약', '추가할 계약']),
           contractCase('giroExistingBundle', '261125-026', ['첫 번째 계약', '두 번째 계약', '추가할 계약'])]),
+        giroMergeIneligible: exception('입력하신 계약 중 지로 납부 계약이 아닌 건이 있어요. 지로로 납부 중인 계약만 선택해 주세요.', [
+          ['계약 다시 선택', 'giroMergeContracts'], ['다른 문의', '$menu']
+        ]),
         giroExistingBundle: choice('이미 묶여 있는 계약은 기존 묶음을 먼저 풀고 새 대표 계약으로 묶어야 해요. 이 조건으로 상담을 이어가시겠어요?', [
           ['이 조건으로 계속', 's5'], ['계약 다시 선택', 'giroMergeContracts'], ['여기서 마치기', '$finish']
         ]),
@@ -354,7 +346,11 @@
         mergeAuthorityReview: handoff('이 연락처만으로는 통합할 계약의 변경 권한을 확인하기 어려워요. 등록 납부자의 처리 가능 여부는 상담사가 확인해 드려요.'),
         s2: { actions: [['계약 선택하기', 'mergeContracts'], ['3건 이상 통합하기', 'mergeAdditionalContracts']] },
         s3: { actions: [['계속하기', 'mergePaymentCompatibility'], ['여기서 마치기', '$finish']] },
-        s4: { actions: [['결제정보 변경', '@3'], ['계약 다시 선택', 'mergeContracts']] },
+        s4: { actions: [['결제정보 변경', 'mergePaymentEditScope'], ['계약 다시 선택', 'mergeContracts']] },
+        mergePaymentEditScope: choice('통합하려는 계약 중에서 결제정보를 확인하거나 변경할 계약을 선택해 주세요.', [['뒤로', 's4']]),
+        mergePaymentEditUnavailable: handoff('선택하신 계약의 결제정보를 바로 확인할 수 없어요. 상담사가 결제정보를 확인해 드릴 수 있어요.', [
+          ['상담사 연결', '$handoff'], ['다른 계약 선택', 'mergePaymentEditScope'], ['다른 문의', '$menu']
+        ]),
         s7: { items: [{ title: '대표 계약', detail: '[대표 계약]' }, { title: '증빙 발행', detail: '[증빙 발행]' }], message: '대표 계약의 납부정보를 기준으로 통합 요청을 확인했어요.' },
         mergeContracts: {
           ...lookup('합칠 계약 두 건과 그중 대표 계약을 입력해 주세요.', [
@@ -404,7 +400,11 @@
         s2: { actions: [['모든 계약을 나누기', 'splitAllConfirm'], ['일부 계약만 나누기', 's4']] },
         s4: { actions: [['분리할 계약 선택', 'splitSelection']] },
         splitStatus: resolved('s7', [contractCase('s3', '261125-026'), contractCase('E7', '261125-028'),
-          { target: 's2', fields: [contractField.label], match: '^(?:직수\\s*정수기(?:\\s*계약)?|정수기|WPU-1000|SK-261125-027)$' }
+          documentContractRule('splitNotRepresentative', `(?:${airDocumentContract}|비데(?:\\s*계약)?|BID-1000)`),
+          documentContractRule('s2', `(?:${waterDocumentContract}|SK-261125-027)`)
+        ]),
+        splitNotRepresentative: exception('입력하신 계약은 묶음에 포함돼 있지만 대표 계약은 아니에요. 묶음의 대표 계약을 입력하면 나눠 납부할 계약을 선택할 수 있어요.', [
+          ['대표 계약 다시 입력', 'splitLookup'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
         ]),
         splitAllConfirm: { ...choice('확인한 대표 계약의 묶음을 모두 분리할까요?', [
           ['전체 분리 신청', 's5'], ['다시 선택', 's2']
@@ -473,7 +473,11 @@
         s5: { message: '필터 재발송 요청 내용을 확인했어요.', items: [{ title: '받으실 주소', detail: '[필터 배송 주소]' }], actions: [['다른 문의', '$menu']] },
         s6: lookup('다른 분의 필터 택배가 도착한 주소와 회수 연락을 받을 번호를 입력해 주세요.', ['address', 'phone'], 'thirdPartyFilterLookup', '회수 요청 확인'),
         s7: { message: '잘못 받아보신 필터의 회수 요청 내용을 확인했어요. 회수 담당자에게 문의할 수 있어요.', actions: [['회수 담당자 상담', '$handoff'], ['여기서 마치기', '$finish']] },
-        s8: { actions: [['다시 확인하기', 'filterIdentity'], ['다른 문의', '$menu']] },
+        s8: {
+          message: '입력하신 신청자 정보와 일치하는 고객을 찾지 못했어요. 성함과 휴대폰 번호를 다시 확인해 주세요.',
+          actions: [['다시 확인하기', '$retrySmsApplicant'], ['상담사 연결', '$handoff'], ...deferred],
+          retryApplicant: 'filterIdentity'
+        },
         thirdPartyFilterLookup: resolved('filterRecoveryUnconfirmed', [
           phoneCase('filterRecoveryUnconfirmed', '0000'), { target: 's7', fields: ['주소'], match: addressMatch }
         ]),
@@ -481,7 +485,10 @@
         filterIdentity: auth('필터는 계약자 또는 제품 사용자에게 안내할 수 있어요. 고객 정보를 확인해 주세요.', 'filterOwner', 's8'),
         filterOwner: resolved('s8', [knownCustomer('filterLookup')]),
         filterLookup: lookup('필터 배송을 확인할 계약번호나 제품명과 제품 사용 주소를 입력해 주세요.', [contractField, 'address'], 'filterLookupStatus', '배송 조회'),
-        filterLookupStatus: resolved('s8', [matchIdentity('filterIssue', { [contractField.label]: filterContracts, '주소': addressMatch })]),
+        filterLookupStatus: resolved('filterContractNotFound', [matchIdentity('filterIssue', { [contractField.label]: filterContracts, '주소': addressMatch })]),
+        filterContractNotFound: exception('입력하신 계약이나 제품 사용 주소로 필터 배송을 확인할 수 없어요. 계약과 주소를 확인해 주세요.', [
+          ['계약·주소 다시 입력', 'filterLookup'], ['상담사 연결', '$handoff'], ...deferred
+        ]),
         filterIssue: choice('필터 배송에서 무엇을 확인할까요?', [
           ['다음 배송 예정일', 'filterSchedule'], ['배송 예정인데 아직 안 왔어요', 'filterDispatchStatus'],
           ['배송 완료인데 미수령', 'filterDispatchStatus'], ['자가교체 대상 확인', 'filterSelfCare'],
@@ -515,7 +522,10 @@
       screens: {
         s1: { actions: [['관계 확인', 'careAuthority']] },
         careAuthority: choice('계약자 또는 제품 사용자이신가요?', [
-          ['계약자 본인', 'careVerify'], ['제품 사용자', 'careVerify'], ['계약자·사용자 외 타인', 's7']
+          ['계약자 본인', 'careVerify'], ['제품 사용자', 'careVerify'], ['계약자·사용자 외 타인', 'careAuthorityUnavailable']
+        ]),
+        careAuthorityUnavailable: exception('안심OK 방문 정보는 계약자 또는 제품 사용자에게 안내할 수 있어요.', [
+          ['계약자·사용자 다시 확인', 'careAuthority'], ['상담사 연결', '$handoff'], ...deferred
         ]),
         careVerify: auth('안심OK 방문 정보를 보호하기 위해 휴대폰을 확인해 주세요.', 'careOwner', 's7'),
         careOwner: resolved('s7', [knownCustomer('careLookup')]),
@@ -531,8 +541,15 @@
         ], actions: [['요금 납부 안내', 'E7'], ['나중에 확인', '$finish']] },
         s5: { message: '관할 지국이나 방문 담당자의 연락이 필요한 경우예요.', actions: [['관할 지국 연락 요청', 'careCallback'], ['상담사 연결', 'E8']] },
         s6: { actions: [['연락처 변경 절차 확인', '@28']], fields: [], message: '안심OK 안내에 사용할 연락처는 고객정보 변경에서 확인할 수 있어요.' },
-        s7: { actions: [['계약자·사용자 다시 확인', 'careAuthority'], ...deferred] },
-        careStatus: resolved('s7', [
+        s7: {
+          message: '입력하신 신청자 정보와 일치하는 안심OK 고객을 찾지 못했어요. 성함과 휴대폰 번호를 다시 확인해 주세요.',
+          actions: [['신청자 정보 다시 확인', '$retrySmsApplicant'], ['상담사 연결', '$handoff'], ...deferred],
+          retryApplicant: 'careVerify'
+        },
+        careContractNotFound: exception('입력하신 계약이나 제품 사용 주소로 안심OK 방문 일정을 확인할 수 없어요.', [
+          ['계약·주소 다시 입력', 'careLookup'], ['상담사 연결', '$handoff'], ...deferred
+        ]),
+        careStatus: resolved('careContractNotFound', [
           matchIdentity('s3', { [contractField.label]: '^SK-261125-030$', '주소': addressMatch }),
           matchIdentity('s4', { [contractField.label]: '^SK-261125-031$', '주소': addressMatch }),
           matchIdentity('s2', { [contractField.label]: '^(?:직수\\s*정수기(?:\\s*계약)?|SK-261125-029)$', '주소': addressMatch })
@@ -605,14 +622,19 @@
         replacementIdentity: auth('보유 제품으로 확인하려면 제품을 사용하시는 분의 휴대폰을 확인해 주세요.', 'replacementOwner', 'replacementUnverified'),
         replacementOwner: resolved('replacementUnverified', [knownCustomer('replacementContract')]),
         replacementContract: lookup('교체할 계약이나 제품과 현재 사용 주소를 알려 주세요.', [contractField, 'address'], 'replacementLookup', '보유 제품 확인'),
-        replacementLookup: resolved('replacementUnverified', [
+        replacementLookup: resolved('replacementContractNotFound', [
           matchIdentity('replacementKnownProduct', { [contractField.label]: '^' + waterDocumentContract + '$', 주소: addressMatch })
         ]),
         replacementKnownProduct: result('등록된 제품을 확인했어요. 교체 가능 모델, 남은 계약 기간과 조건은 관할 지국에서 확인할 수 있어요.', [
           ['교체 조건 상담', '$handoff'], ['기존 계약·위약금 확인', '@7'], ...deferred
         ], [{ title: '등록 제품', detail: '직수 정수기 · WPU-1000' }]),
-        replacementUnverified: exception('인증 정보와 사용 주소가 일치하는 보유 제품을 확인하지 못했어요.', [
-          ['보유 제품 다시 확인', 'replacementIdentity'], ['제품 교체 상담', '$handoff'], ...deferred
+        replacementUnverified: {
+          ...exception('입력하신 신청자 정보와 일치하는 고객을 찾지 못했어요. 성함과 휴대폰 번호를 다시 확인해 주세요.', [
+            ['보유 제품 다시 확인', '$retrySmsApplicant'], ['제품 교체 상담', '$handoff'], ...deferred
+          ]), retryApplicant: 'replacementIdentity'
+        },
+        replacementContractNotFound: exception('입력하신 계약이나 제품 사용 주소로 교체할 보유 제품을 확인하지 못했어요.', [
+          ['보유 제품 다시 확인', 'replacementContract'], ['제품 교체 상담', '$handoff'], ...deferred
         ]),
         sellerFollowup: result('구독을 신청한 매장이나 판매처에서 제품, 조건, 접수 상태를 확인하실 수 있어요.', [['이전 연락 확인', '@33'], ...deferred]),
         replacementConsultation: handoff('기존 구독 또는 멤버십 제품 교체는 계약기간과 계약 상태를 확인한 뒤 담당처를 정해요. 상담 요청으로 이어갈 수 있어요.', [
@@ -681,18 +703,23 @@
         s1: auth('방문 전 연락을 요청할 서비스 접수를 확인할게요. 먼저 휴대폰을 확인해 주세요.', 'visitLookup', 'visitUnverified'),
         s2: { lookupOnSubmit: true },
         s3: { lookupOnSubmit: true },
-        visitLookup: resolved('visitNotFound', [phoneCase('visitUnverified', '0000'),
+        visitLookup: resolved('visitUnverified', [matchIdentity('visitNotFound', { 이름: userMatch, '휴대폰 번호': '^010-?0000-?0003$' }),
           matchIdentity('visitMultipleCustomers', { 이름: userMatch, '휴대폰 번호': '^010-?0000-?0002$' }),
           matchIdentity('$visitResults', { 이름: userMatch, '휴대폰 번호': '^010-?0000-?(?:0001|0007|0008|0009|0011|1234)$' })]),
         visitList: choice('확인할 방문 접수를 선택해 주세요.', []),
-        visitUnverified: handoff('서비스를 받으실 분의 정보를 확인하지 못했어요.', [
-          ['휴대폰 다시 확인', 's1'], ['상담사 연결', '$handoff'], ...deferred
+        visitUnverified: {
+          ...exception('서비스를 받으실 분의 정보와 일치하는 고객을 찾지 못했어요. 성함과 휴대폰 번호를 다시 확인해 주세요.', [
+            ['휴대폰 다시 확인', '$retrySmsApplicant'], ['상담사 연결', '$handoff'], ...deferred
+          ]), retryApplicant: 's1'
+        },
+        visitCustomerNotFound: exception('입력하신 성함과 제품 사용 주소로 서비스를 받으실 분을 확인하지 못했어요.', [
+          ['성함과 주소 다시 입력', 'visitResolveCustomer'], ['상담사 연결', '$handoff'], ...deferred
         ]),
         visitMultipleCustomers: choice('같은 연락처로 확인되는 고객이 여러 분이에요. 서비스를 받으실 분의 성함과 방문 주소를 추가로 확인해 주세요.', [
           ['성함과 주소로 다시 확인', 'visitResolveCustomer'], ['상담사 연결', '$handoff'], ...deferred
         ]),
         visitResolveCustomer: lookup('서비스를 받으실 분의 성함과 제품 사용 주소를 알려 주세요.', ['name', 'address'], 'visitResolvedCustomer', '접수 확인'),
-        visitResolvedCustomer: resolved('visitUnverified', [
+        visitResolvedCustomer: resolved('visitCustomerNotFound', [
           matchIdentity('$visitSingleCustomer', { 이름: userMatch, '휴대폰 번호': '^010-?0000-?0002$', 주소: addressMatch })
         ]),
         s4: result('선택하신 서비스 접수 내역이에요. 담당 매니저가 방문 당일 오전 10시 전에 연락해 방문 시간을 조율해요.', [
@@ -702,7 +729,7 @@
         visitCallbackNote: { ...form('방문 전에 연락받기 편한 시간이나 담당 매니저가 알아야 할 사항을 입력해 주세요.', [{ ...field('요청 사항', '연락을 받기 편한 시간', '오전 9시 전에 연락 부탁드려요'), required: false }], 's6', '요청 내용 확인'), advanceOnSubmit: true },
         s6: { message: '방문 전 연락 요청 내용을 확인했어요. 연락 시간은 담당 사업장과 방문 매니저가 확인하는 사항이에요.', actions: [['상담 요청 안내', '$handoff'], ...deferred] },
         visitNotFound: exception('확인할 수 있는 방문 접수가 없어요. 접수 내역 또는 다시 방문 신청을 확인할 수 있어요.', [
-          ['휴대폰 다시 확인', 's1'], ['AS 접수 내역 확인', '@13'], ['새 방문 접수', '@12'], ['다른 문의', '$menu']
+          ['AS 접수 내역 확인', '@13'], ['새 방문 접수', '@12'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
         ])
       }
     },
@@ -751,18 +778,26 @@
         serviceOwnedMultiple: { ...lookup('같은 연락처에 등록된 고객이 여러 분이에요. 제품을 사용하시는 분의 성함과 주소를 다시 알려 주세요.', [
           'name', 'address', 'product'
         ], 'serviceOwnedMultipleMatch', '등록 제품 확인') },
-        serviceOwnedMultipleMatch: resolved('serviceOwnedUnverified', [
+        serviceOwnedMultipleMatch: resolved('serviceOwnedMultipleNotFound', [
           matchIdentity('serviceOwnedKind', { 이름: userMatch, '휴대폰 번호': '^010-?0000-?0002$', '제품명 또는 모델명': '^(직수\\s*정수기|정수기|WPU-1000)$', 주소: addressMatch })
         ]),
         serviceOwnedLookup: lookup('제품명이나 모델명과 제품을 사용하는 주소를 입력해 주세요.', ['product', 'address'], 'serviceOwnedMatch', '등록 제품 확인'),
-        serviceOwnedMatch: resolved('serviceOwnedUnverified', [
+        serviceOwnedMatch: resolved('serviceOwnedNotFound', [
           matchIdentity('serviceOwnedKind', { '제품명 또는 모델명': '^(직수\\s*정수기|정수기|WPU-1000)$', 주소: addressMatch })
         ]),
         serviceOwnedKind: { ...choice('확인한 등록 제품에서 어떤 서비스 비용을 알아보실까요?', [
           ['이전설치', 's3'], ['필터 교체', 's4'], ['AS 점검', 's5']
         ]), items: [{ title: '확인한 제품', detail: '직수 정수기 · WPU-1000' }, { title: '판매 유형', detail: '구독' }] },
-        serviceOwnedUnverified: exception('인증 정보와 사용 주소로 등록 제품을 확인하지 못했어요. 계약 정보 없이도 서비스 비용의 적용 기준을 볼 수 있어요.', [
-          ['등록 제품 다시 확인', 'serviceOwnedIdentity'], ['서비스 비용 적용 기준 보기', 'servicePricing'], ['상담사 연결', '$handoff']
+        serviceOwnedUnverified: {
+          ...exception('입력하신 신청자 정보와 일치하는 고객을 찾지 못했어요. 계약 정보 없이도 비용 적용 기준은 확인할 수 있어요.', [
+            ['등록 제품 다시 확인', '$retrySmsApplicant'], ['서비스 비용 적용 기준 보기', 'servicePricing'], ['상담사 연결', '$handoff']
+          ]), retryApplicant: 'serviceOwnedIdentity'
+        },
+        serviceOwnedNotFound: exception('입력하신 제품과 사용 주소에 등록된 제품을 확인하지 못했어요.', [
+          ['제품·주소 다시 입력', 'serviceOwnedLookup'], ['서비스 비용 적용 기준 보기', 'servicePricing'], ['상담사 연결', '$handoff']
+        ]),
+        serviceOwnedMultipleNotFound: exception('입력하신 성함, 주소와 제품 정보로 등록 제품을 확인하지 못했어요.', [
+          ['성함·주소·제품 다시 입력', 'serviceOwnedMultiple'], ['서비스 비용 적용 기준 보기', 'servicePricing'], ['상담사 연결', '$handoff']
         ]),
         serviceCommercialCost: result('기존 기준표에 나온 업소용 구독 정수기의 참고 금액이에요. 설치 환경이나 제품별 실제 비용은 접수할 때 확인해 주세요.', [
           ['이전설치 접수 안내', 's7'], ['상담사 연결', '$handoff'], ['여기서 마치기', '$finish']
@@ -795,11 +830,18 @@
         ], []), fields: [] },
         s7: { message: '희망 회수일을 확인했어요. 일정 변경 여부는 설치 담당자에게 확인해 주세요.', items: [{ title: '희망 회수일', detail: '[선택한 날짜]' }], actions: [['상담 요청 안내', '$handoff'], ...deferred] },
         s8: { message: '방문 담당자에게 전달할 요청 내용을 확인했어요. 일정 변경 가능 여부는 방문 담당자가 확인하는 사항이에요.', items: [], actions: [['상담 요청 안내', '$handoff'], ...deferred] },
-        returnContractState: resolved('returnNotFound', [
+        returnContractState: resolved('returnContractNotFound', [
           contractCase('s3', '261125-036'), contractCase('s4', '261125-037'), contractCase('s4', '261125-038'),
           { target: 's4', fields: [contractField.label], match: '^(?:직수\\s*정수기(?:\\s*계약)?|SK-261125-035)$' }
         ]),
-        returnNotFound: handoff('제품 회수 계약과 일정은 담당 상담사가 확인할 수 있어요.'),
+        returnNotFound: {
+          ...exception('입력하신 신청자 정보로 회수 계약자를 확인할 수 없어요. 성함과 휴대폰 번호를 다시 알려 주세요.', [
+            ['계약자 정보 다시 확인', '$retrySmsApplicant'], ['상담사 연결', '$handoff'], ...deferred
+          ]), retryApplicant: 'returnIdentity'
+        },
+        returnContractNotFound: exception('입력하신 계약번호나 제품명으로 회수 일정을 확인할 수 없어요.', [
+          ['회수 계약 다시 입력', 's2'], ['상담사 연결', '$handoff'], ...deferred
+        ]),
         returnDateCheck: resolved('s6', [contractCase('returnToday', '261125-037'), contractCase('returnUnavailable', '261125-038')]),
         returnToday: handoff('회수 당일에는 여기서 날짜를 바꾸기 어려워요. 방문 담당자에게 요청을 전달할 수 있어요.', [
           ['방문 담당자에게 전달', 'returnNote'], ['현재 일정 유지', 's5']
