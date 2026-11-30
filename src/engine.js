@@ -2912,18 +2912,22 @@
           this.context.nativeSmsConsent = true;
           this.execute('deliveryBusinessInput');
           break;
-        case '$auditSms':
+        case '$auditSms': {
           if (this.#sessionIdentity && this.screen.auth?.success) {
             this.applyVerifiedIdentity();
             this.execute(this.screen.auth.success);
             break;
           }
+          const firstPhase = this.scenario.phase === '1차';
           this.context.auditAuth = this.screen.auth;
-          this.synthetic(phoneConsent, {
+          this.synthetic(firstPhase ? phoneConsent + ' 개인사업자는 사업자등록번호도 확인해요.' : phoneConsent, {
             id: '$auditSmsConsent',
-            actions: [['동의하고 계속', '$auditSmsInput'], ['동의하지 않음', '$auditSmsDecline']]
+            actions: [['동의하고 계속', '$auditSmsInput'],
+              ...(firstPhase ? [['개인사업자로 동의하고 계속', '$auditSmsBusinessInput']] : []),
+              ['동의하지 않음', '$auditSmsDecline']]
           });
           break;
+        }
         case '$auditSmsDecline':
           this.synthetic('휴대폰 확인을 진행하려면 개인정보 수집 및 이용 동의가 필요해요. 다른 문의도 이어서 하실 수 있어요.', {
             kind: 'result', actions: [['다른 문의', '$menu']]
@@ -2931,6 +2935,10 @@
           break;
         case '$auditSmsInput':
           this.form('확인에 사용할 이름과 휴대폰 번호를 알려 주세요.', ['name', 'phone'], '$auditSendOtp', '인증번호 받기');
+          break;
+        case '$auditSmsBusinessInput':
+          this.form('확인에 사용할 이름, 휴대폰 번호, 사업자등록번호를 알려 주세요.',
+            ['name', 'phone', businessRegistration], '$auditSendOtp', '인증번호 받기');
           break;
         case '$auditSendOtp':
           this.#pendingIdentity = { name: values.이름, phone: values['휴대폰 번호'] };

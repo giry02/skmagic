@@ -49,6 +49,35 @@ test('08 and 09 allow guest bookings without showing the unrelated registered ad
   }
 });
 
+test('08 and 09 let sole proprietors verify a paired booking without exposing the registration number', () => {
+  for (const no of [8, 9]) {
+    const chat = begin(no);
+    choose(chat, '분리·재설치 접수');
+    const consent = choose(chat, '휴대폰 확인');
+    assert.ok(consent.actions.some(({ label }) => label === '동의하고 계속'));
+    assert.ok(consent.actions.every(({ label }) => !label.includes('법인')));
+    const intake = choose(chat, '개인사업자로 동의하고 계속');
+    assert.equal(intake.fields.map(({ label }) => label).join(', '), '이름, 휴대폰 번호, 사업자등록번호');
+    const registration = intake.fields.find(({ label }) => label === '사업자등록번호');
+    assert.equal(registration.type, 'password');
+    assert.equal(registration.required, true);
+
+    const applicant = { 이름: '이매직', '휴대폰 번호': '010-0000-1234' };
+    for (const values of [applicant, { ...applicant, 사업자등록번호: '12' }]) {
+      const invalid = choose(chat, '인증번호 받기', values);
+      assert.equal(invalid.verification, null);
+      assert.ok(invalid.fields.find(({ label }) => label === '사업자등록번호').error);
+    }
+
+    const number = '123-45-67890';
+    const otp = choose(chat, '인증번호 받기', { ...applicant, 사업자등록번호: number });
+    assert.equal(otp.screen.id, '$auditSmsCode');
+    const verified = choose(chat, '확인', { 인증번호: otp.verification.code });
+    assert.equal(verified.screen.id, 'pairMoveStatus');
+    assert.doesNotMatch(JSON.stringify(verified.messages), /123-45-67890|1234567890/);
+  }
+});
+
 test('08 and 09 match duplicate product and address before handing the exact record to 13', () => {
   for (const [no, startLabel, record] of [[8, '분리 접수', 'ES-261125-003'], [9, '재설치 접수', 'ES-261125-002']]) {
     for (const [address, route] of [['서울 영등포구 신길동', 'S05'], ['서울 영등포구 문래동', 'customMoveDuplicate']]) {
