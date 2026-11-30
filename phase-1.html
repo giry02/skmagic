@@ -398,11 +398,16 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
   background: var(--white);
 }
 .message-form:focus-within { border-color: var(--selection); }
-.message-form textarea, .message-form input {
+.compose-entry {
+  display: grid;
   flex: 1;
-  display: block;
   align-self: center;
-  width: 0;
+  min-width: 0;
+}
+.compose-entry > :is(textarea, input, span) { grid-area: 1 / 1; min-width: 0; }
+.message-form textarea, .message-form input {
+  display: block;
+  width: 100%;
   min-height: 25px;
   max-height: 136px;
   resize: none;
@@ -415,6 +420,17 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
   line-height: 1.55;
 }
 .message-form :is(textarea, input)::placeholder { color: var(--muted); opacity: 1; }
+#secure-input::placeholder { opacity: 0; }
+#secure-input-hint {
+  display: none;
+  align-self: center;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+#secure-input:not([hidden]):placeholder-shown + #secure-input-hint { display: block; }
 #send-chat {
   display: inline-grid;
   flex: none;
@@ -1184,8 +1200,11 @@ noscript { position: fixed; inset: 73px 0 auto; padding: 10px; background: var(-
           <div class="composer-inner">
             <form class="message-form" id="message-form">
               <label class="sr-only" id="compose-input-label" for="message-input">질문 입력</label>
-              <textarea id="message-input" rows="1" maxlength="1500" placeholder="궁금한 내용을 입력해 주세요." autocomplete="off" enterkeyhint="send"></textarea>
-              <input id="secure-input" type="password" maxlength="250" autocomplete="off" enterkeyhint="send" hidden>
+              <div class="compose-entry">
+                <textarea id="message-input" rows="1" maxlength="1500" placeholder="궁금한 내용을 입력해 주세요." autocomplete="off" enterkeyhint="send"></textarea>
+                <input id="secure-input" type="password" maxlength="250" autocomplete="off" enterkeyhint="send" hidden>
+                <span id="secure-input-hint" aria-hidden="true"></span>
+              </div>
               <button type="submit" id="send-chat" aria-label="메시지 보내기" title="메시지 보내기" disabled><span aria-hidden="true"></span></button>
             </form>
             <p class="secure-message" id="secure-message" hidden><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>대화 안의 안내에 따라 계속해 주세요.</span></p>
@@ -7486,6 +7505,7 @@ window.SKIX_PARTNER_CARDS = [
   const form = byId("message-form");
   const input = byId("message-input");
   const secureInput = byId("secure-input");
+  const secureInputHint = byId("secure-input-hint");
   const inputLabel = byId("compose-input-label");
   const sendButton = byId("send-chat");
   const publicScenarios = window.SKIX_SCENARIOS.filter(({ phase }) => !phaseOne || phase === "1차");
@@ -8610,6 +8630,10 @@ window.SKIX_PARTNER_CARDS = [
       ? field.type === "date" ? "YYYY-MM-DD" : hint && !/예[:시]|example\.com|0000-0000/.test(hint) ? hint : field.label + " 입력"
       : ready ? "위에서 다음 단계를 선택해 주세요."
         : empty ? "궁금한 내용을 입력해 주세요." : (flow?.screen?.placeholder || "이어서 질문해 보세요");
+    if (privateEntry && secureInputHint.textContent !== editor.placeholder) {
+      secureInputHint.replaceChildren();
+      appendGuidanceText(secureInputHint, editor.placeholder);
+    }
     resizeInput();
     if (focus && !scheduleSheet.open) {
       const pickerHeading = controls.querySelector("#workflow-picker-title");

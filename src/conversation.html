@@ -86,8 +86,11 @@
           <div class="composer-inner">
             <form class="message-form" id="message-form">
               <label class="sr-only" id="compose-input-label" for="message-input">질문 입력</label>
-              <textarea id="message-input" rows="1" maxlength="1500" placeholder="궁금한 내용을 입력해 주세요." autocomplete="off" enterkeyhint="send"></textarea>
-              <input id="secure-input" type="password" maxlength="250" autocomplete="off" enterkeyhint="send" hidden>
+              <div class="compose-entry">
+                <textarea id="message-input" rows="1" maxlength="1500" placeholder="궁금한 내용을 입력해 주세요." autocomplete="off" enterkeyhint="send"></textarea>
+                <input id="secure-input" type="password" maxlength="250" autocomplete="off" enterkeyhint="send" hidden>
+                <span id="secure-input-hint" aria-hidden="true"></span>
+              </div>
               <button type="submit" id="send-chat" aria-label="메시지 보내기" title="메시지 보내기" disabled><span aria-hidden="true"></span></button>
             </form>
             <p class="secure-message" id="secure-message" hidden><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>대화 안의 안내에 따라 계속해 주세요.</span></p>

@@ -18,6 +18,7 @@
   const form = byId("message-form");
   const input = byId("message-input");
   const secureInput = byId("secure-input");
+  const secureInputHint = byId("secure-input-hint");
   const inputLabel = byId("compose-input-label");
   const sendButton = byId("send-chat");
   const publicScenarios = window.SKIX_SCENARIOS.filter(({ phase }) => !phaseOne || phase === "1차");
@@ -1142,6 +1143,10 @@
       ? field.type === "date" ? "YYYY-MM-DD" : hint && !/예[:시]|example\.com|0000-0000/.test(hint) ? hint : field.label + " 입력"
       : ready ? "위에서 다음 단계를 선택해 주세요."
         : empty ? "궁금한 내용을 입력해 주세요." : (flow?.screen?.placeholder || "이어서 질문해 보세요");
+    if (privateEntry && secureInputHint.textContent !== editor.placeholder) {
+      secureInputHint.replaceChildren();
+      appendGuidanceText(secureInputHint, editor.placeholder);
+    }
     resizeInput();
     if (focus && !scheduleSheet.open) {
       const pickerHeading = controls.querySelector("#workflow-picker-title");

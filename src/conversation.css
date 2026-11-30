@@ -390,11 +390,16 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
   background: var(--white);
 }
 .message-form:focus-within { border-color: var(--selection); }
-.message-form textarea, .message-form input {
+.compose-entry {
+  display: grid;
   flex: 1;
-  display: block;
   align-self: center;
-  width: 0;
+  min-width: 0;
+}
+.compose-entry > :is(textarea, input, span) { grid-area: 1 / 1; min-width: 0; }
+.message-form textarea, .message-form input {
+  display: block;
+  width: 100%;
   min-height: 25px;
   max-height: 136px;
   resize: none;
@@ -407,6 +412,17 @@ button.catalog-group:hover, .catalog-group[aria-expanded="true"] { background: v
   line-height: 1.55;
 }
 .message-form :is(textarea, input)::placeholder { color: var(--muted); opacity: 1; }
+#secure-input::placeholder { opacity: 0; }
+#secure-input-hint {
+  display: none;
+  align-self: center;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+#secure-input:not([hidden]):placeholder-shown + #secure-input-hint { display: block; }
 #send-chat {
   display: inline-grid;
   flex: none;
