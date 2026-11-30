@@ -252,6 +252,7 @@ test("25 rejects non-giro contracts in either group position, including the repr
       "첫 번째 계약": first, "두 번째 계약": second, "대표 계약": "SK-261125-025"
     });
     assert.equal(blocked.screen.id, "giroMergeIneligible");
+    assert.equal(row(blocked, "지로 대상이 아닌 계약"), "SK-••••-5025");
     assert.ok(blocked.actions.every(({ label }) => !["우편", "이메일"].includes(label)));
     assert.equal(choose(chat, "계약 다시 선택").screen.id, "giroMergeContracts");
   }

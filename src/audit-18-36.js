@@ -309,9 +309,9 @@
         giroVerifiedMergeStatus: resolved('s5', [contractCase('giroMergeIneligible', '261125-025', ['첫 번째 계약', '두 번째 계약', '추가할 계약']),
           contractCase('s4', '261125-027', ['첫 번째 계약', '두 번째 계약', '추가할 계약']),
           contractCase('giroExistingBundle', '261125-026', ['첫 번째 계약', '두 번째 계약', '추가할 계약'])]),
-        giroMergeIneligible: exception('입력하신 계약 중 지로 납부 계약이 아닌 건이 있어요. 지로로 납부 중인 계약만 선택해 주세요.', [
+        giroMergeIneligible: { ...exception('입력하신 계약 중 지로 납부 계약이 아닌 건이 있어요. 지로로 납부 중인 계약만 선택해 주세요.', [
           ['계약 다시 선택', 'giroMergeContracts'], ['다른 문의', '$menu']
-        ]),
+        ]), items: [{ title: '지로 대상이 아닌 계약', detail: 'SK-••••-5025' }] },
         giroExistingBundle: choice('이미 묶여 있는 계약은 기존 묶음을 먼저 풀고 새 대표 계약으로 묶어야 해요. 이 조건으로 상담을 이어가시겠어요?', [
           ['이 조건으로 계속', 's5'], ['계약 다시 선택', 'giroMergeContracts'], ['여기서 마치기', '$finish']
         ]),
