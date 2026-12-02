@@ -81,7 +81,7 @@ test('27, 28, 29, 30 and 36 deny verified but unlinked identities and keep recog
 test('28 links the chosen invoice month to the newly entered masked email', () => {
   const chat = begin(28);
   verify(chat);
-  choose(chat, '계산서 수신 이메일');
+  choose(chat, '세금계산서 수신 이메일 변경');
   choose(chat, '수신 이메일 변경', { '이메일 주소': 'recipient@example.com' });
   choose(chat, '이미 발행한 계산서도 받기');
   assert.ok(choose(chat, '재발송 대상 확인', { '발행 월': '2024-13' }).fields[0].error);
@@ -104,7 +104,7 @@ test('28 displays masked current information only after identity matches and ref
   assert.equal(stateItems(profile)['계약자 주소'], '서울 동작구 •••');
   assert.equal(stateItems(profile)['제품 사용 주소'], '서울 영등포구 •••');
 
-  const email = choose(chat, '계산서 수신 이메일');
+  const email = choose(chat, '세금계산서 수신 이메일 변경');
   assert.equal(email.messages.at(-1).recordGroups[0].title, '현재 등록 정보');
   assert.equal(stateItems(email)['세금계산서 수신 이메일'], 'm••@example.com');
   const saved = choose(chat, '수신 이메일 변경', { '이메일 주소': 'recipient@example.com' });
@@ -126,12 +126,12 @@ test('28 displays masked current information only after identity matches and ref
 test('28 leaves the saved phone unchanged until the new number PASS succeeds', () => {
   const chat = begin(28);
   verify(chat);
-  assert.equal(stateItems(choose(chat, '계약자 휴대폰'))['계약자 휴대폰 번호'], '010-••••-1234');
+  assert.equal(stateItems(choose(chat, '계약자 휴대번호 변경'))['계약자 휴대폰 번호'], '010-••••-1234');
   const newPhone = { '휴대폰 번호': '010-0000-9876' };
   assert.equal(choose(chat, 'PASS 본인인증', newPhone).screen.id, '$auth');
   assert.equal(choose(chat, '취소').screen.id, 's2');
   assert.equal(stateItems(choose(chat, '뒤로'))['계약자 휴대폰 번호'], '010-••••-1234');
-  choose(chat, '계약자 휴대폰');
+  choose(chat, '계약자 휴대번호 변경');
   assert.equal(choose(chat, 'PASS 본인인증', newPhone).screen.id, '$auth');
   const saved = choose(chat, '본인인증 확인');
   assert.equal(stateItems(saved)['계약자 휴대폰 번호'], '010-••••-9876');
@@ -142,7 +142,7 @@ test('28 leaves the saved phone unchanged until the new number PASS succeeds', (
 test('28 returns to the phone input when shared PASS declines without changing the profile', () => {
   const chat = begin(28);
   verify(chat);
-  choose(chat, '계약자 휴대폰');
+  choose(chat, '계약자 휴대번호 변경');
   choose(chat, 'PASS 본인인증', { '휴대폰 번호': '010-0000-0018' });
   const declined = choose(chat, '본인인증 확인');
   assert.equal(declined.screen.id, 'commonPassRetry');
@@ -178,6 +178,7 @@ test('30 distinguishes care requests and 36 shows the matched return rather than
   choose(care, '제품 사용자');
   verify(care);
   choose(care, '계약 확인', knownContract);
+  choose(care, '당월 방문 일정 확인');
   choose(care, '다른 관리 요청');
   choose(care, '방문 중지·특별관리 안내');
   const delegated = choose(care, '요청 내용 확인', { '요청 내용': '방문 중지 이유 문의' });
@@ -188,6 +189,7 @@ test('30 distinguishes care requests and 36 shows the matched return rather than
   choose(recovery, '제품 회수');
   verify(recovery);
   choose(recovery, '회수 계약 조회', knownContract);
+  choose(recovery, '회수일·기사 연락');
   choose(recovery, '계속하기');
   choose(recovery, '방문 담당자에게 전달');
   const confirmed = choose(recovery, '요청 내용 확인', { '요청 내용': '오후에 연락해 주세요' });
@@ -209,11 +211,10 @@ test('31 matches an authenticated application and displays only the modeled appl
   assert.equal(stateItems(found)['가입 신청번호'], 'APP-••••-001');
 });
 
-test('31 verifies the current product independently of a self-reported replacement period', () => {
+test('31 verifies the current product before checking replacement terms', () => {
   const chat = begin(31);
   choose(chat, '기존 제품 교체');
   choose(chat, '교체 제품 확인', { '제품명 또는 모델명': '직수 정수기' });
-  choose(chat, '36~41개월 사용');
   choose(chat, '보유 제품으로 확인');
   verify(chat);
   const obsolete = choose(chat, '보유 제품 확인', { ...knownContract, 주소: '서울 구로구 신도림동' });

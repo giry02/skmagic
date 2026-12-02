@@ -37,28 +37,14 @@ const water = "직수 정수기";
 const air = "공기청정기";
 const registered = "서울 영등포구 문래동";
 
-test("giro changes show the verified existing group and the request before selecting a receipt method", () => {
-  const chat = open(25);
-  authenticate(chat);
-  choose(chat, "계약 확인", { "계약 또는 제품명": water });
-  const merge = choose(chat, "한 장으로 받기");
-  assert.equal(row(merge, "확인한 지로 계약"), water);
-  const receipt = choose(chat, "확인", { "첫 번째 계약": water, "두 번째 계약": air, "대표 계약": water });
-  assert.equal(receipt.screen.id, "s5");
-  assert.equal(row(receipt, "대표 계약"), water);
-  assert.equal(row(receipt, "통합 대상 계약"), water + " · " + air);
-  assert.ok(receipt.actions.some(({ label }) => label === "우편"));
-
-  const split = open(25);
-  authenticate(split);
-  choose(split, "계약 확인", { "계약 또는 제품명": air });
-  choose(split, "계약별로 나눠 받기");
-  const form = choose(split, "일부 계약만 분리");
-  assert.equal(row(form, "현재 대표 계약"), water);
-  assert.equal(row(form, "현재 함께 발행되는 계약"), air);
-  const splitReview = choose(split, "확인", { "분리할 계약": air });
-  assert.equal(row(splitReview, "현재 대표 계약"), water);
-  assert.equal(row(splitReview, "분리할 계약"), air);
+test("DS25 gates both giro actions before showing a contract or receipt method", () => {
+  for (const label of ["지로 통합발행", "지로 분리발행"]) {
+    const result = choose(open(25), label);
+    assert.equal(result.screen.id, "giroScopeExcluded");
+    assert.match(result.messages.at(-1).text, /개인·개인사업자 계약/);
+    assert.equal(result.fields.length, 0);
+    assert.ok(!result.actions.some(({ label: action }) => ["우편", "이메일", "휴대폰 확인"].includes(action)));
+  }
 });
 
 test("payment grouping displays the selected representative and contracts before evidence selection", () => {
@@ -104,7 +90,8 @@ test("filter address requests distinguish the confirmed old address from the new
     assert.equal(row(edit, "대상 계약"), water);
     assert.equal(row(edit, "등록 배송 주소"), registered);
     assert.doesNotMatch(JSON.stringify(edit.messages.at(-1)), /200호/);
-    const receipt = choose(chat, reship ? "재발송 요청" : "주소 변경", { 주소: "서울 영등포구 양평동 300호" });
+    const review = choose(chat, reship ? "새 배송지 확인" : "주소 변경", { 주소: "서울 영등포구 양평동 300호" });
+    const receipt = reship ? choose(chat, "회수·재발송 요청") : review;
     assert.equal(row(receipt, "등록 배송 주소"), registered);
     assert.equal(row(receipt, reship ? "받으실 주소" : "다음 배송 주소"), "서울 영등포구 양평동");
     assert.doesNotMatch(JSON.stringify(receipt.messages.at(-1)), /300호/);
@@ -116,7 +103,8 @@ function care(contract) {
   choose(chat, "관계 확인");
   choose(chat, "계약자 본인");
   authenticate(chat);
-  const record = choose(chat, "계약 확인", { "계약 또는 제품명": contract, 주소: registered });
+  choose(chat, "계약 확인", { "계약 또는 제품명": contract, 주소: registered });
+  const record = choose(chat, "당월 방문 일정 확인");
   return { chat, record };
 }
 
@@ -134,6 +122,7 @@ test("care requests show the known contract and only a genuinely assigned date",
 test("advance contact note shows the selected appointment number, date and masked phone", () => {
   const chat = open(34);
   authenticate(chat);
+  choose(chat, "방문 주소 확인", { 주소: registered });
   const appointment = choose(chat, "직수 정수기 접수 선택");
   choose(chat, "계속하기");
   const note = choose(chat, "사전 연락 요청");
@@ -149,7 +138,8 @@ test("pickup fields distinguish the current request date from the user's propose
   const chat = open(36);
   choose(chat, "제품 회수");
   authenticate(chat);
-  const record = choose(chat, "회수 계약 조회", { "계약 또는 제품명": "SK-261125-035" });
+  choose(chat, "회수 계약 조회", { "계약 또는 제품명": "SK-261125-035" });
+  const record = choose(chat, "회수일·기사 연락");
   choose(chat, "계속하기");
   const scheduling = choose(chat, "회수일 변경");
   assert.equal(row(scheduling, "대상 계약"), row(record, "대상 계약"));

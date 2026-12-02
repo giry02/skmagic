@@ -44,9 +44,9 @@ test('later service workflows can verify corrected applicant details after a cac
   const cases = [
     [29, ['제 필터 배송'], 's8', '다시 확인하기', 'filterLookup'],
     [30, ['관계 확인', '계약자 본인'], 's7', '신청자 정보 다시 확인', 'careLookup'],
-    [31, ['기존 제품 교체', ['교체 제품 확인', { '제품명 또는 모델명': '직수 정수기' }], '36~41개월 사용', '보유 제품으로 확인'],
+    [31, ['기존 제품 교체', ['교체 제품 확인', { '제품명 또는 모델명': '직수 정수기' }], '보유 제품으로 확인'],
       'replacementUnverified', '보유 제품 다시 확인', 'replacementContract'],
-    [34, [], 'visitUnverified', '휴대폰 다시 확인', 'visitList'],
+    [34, [], 'visitUnverified', '휴대폰 다시 확인', 'visitDirectAddress'],
     [35, ['등록 제품 비용 확인'], 'serviceOwnedUnverified', '등록 제품 다시 확인', 'serviceOwnedLookup'],
     [36, ['제품 회수'], 'returnNotFound', '계약자 정보 다시 확인', 's2']
   ];
@@ -69,8 +69,8 @@ test('later service workflows can verify corrected applicant details after a cac
 test('known applicants can correct contract, address and date-related lookups without SMS again', () => {
   for (const [no, entrance, lookupLabel, missing, retryLabel, target] of [
     [29, ['제 필터 배송'], '배송 조회', 'filterContractNotFound', '계약·주소 다시 입력', 'filterIssue'],
-    [30, ['관계 확인', '제품 사용자'], '계약 확인', 'careContractNotFound', '계약·주소 다시 입력', 's2'],
-    [36, ['제품 회수'], '회수 계약 조회', 'returnContractNotFound', '회수 계약 다시 입력', 's4']
+    [30, ['관계 확인', '제품 사용자'], '계약 확인', 'careContractNotFound', '계약·주소 다시 입력', 'careVisitMonth'],
+    [36, ['제품 회수'], '회수 계약 조회', 'returnContractNotFound', '회수 계약 다시 입력', 'returnInquiry']
   ]) {
     const chat = begin(no);
     for (const step of entrance) choose(chat, step);
@@ -93,7 +93,8 @@ test('known applicants can correct contract, address and date-related lookups wi
 
 test('34 distinguishes no visits from a mismatched user and keeps the additional lookup editable', () => {
   const empty = begin(34);
-  const noVisits = sms(empty, '김매직', '010-0000-0003');
+  sms(empty, '김매직', '010-0000-0003');
+  const noVisits = choose(empty, '방문 주소 확인', { 주소: contract.주소 });
   assert.equal(noVisits.screen.id, 'visitNotFound');
   assert.ok(noVisits.actions.some(({ label }) => label === '상담 종료'));
   assert.equal(noVisits.messages.at(-1).items.length, 0);

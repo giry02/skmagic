@@ -36,15 +36,15 @@ test('later phases use the shared SMS screen and keep business details within th
   assert.equal(marketing.choose('동의하지 않음').smsApplicant.stage, 'declined');
 });
 
-test('exhausted late phase SMS attempts show a failure card and allow a fresh applicant entry', () => {
+test('exhausted later-phase SMS attempts show a failure card and the common follow-up options', () => {
   const [chat] = start(19, '휴대폰 확인');
   chat.choose('동의하고 계속');
   const code = chat.choose('인증번호 받기', { 이름: '김매직', '휴대폰 번호': '010-0000-1234' });
   const wrong = code.verification.code === '111111' ? '222222' : '111111';
   for (let attempt = 0; attempt < 5; attempt += 1) chat.choose('확인', { 인증번호: wrong });
   assert.equal(chat.getState().smsApplicant.stage, 'failed');
-  const retry = chat.choose('휴대폰 다시 확인');
-  assert.equal(retry.smsApplicant.stage, 'consent');
-  assert.equal(retry.verification, null);
-  assert.equal(chat.choose('동의하고 계속').smsApplicant.stage, 'intake');
+  assert.equal(chat.getState().actions.map(({ label }) => label).join(', '), '추가 문의, 상담 종료');
+  const inquiry = chat.choose('추가 문의');
+  assert.equal(inquiry.scenario, null);
+  assert.equal(inquiry.verification, null);
 });

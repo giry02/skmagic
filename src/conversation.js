@@ -61,7 +61,7 @@
   const calendarDayLabel = new Intl.DateTimeFormat("ko-KR", {
     month: "long", day: "numeric", weekday: "long", timeZone: "UTC",
   });
-  const deliveryChoice = /^(?:알림톡|이메일|팩스|이메일과 팩스|우편|문자로 받기|등록된 번호로 받기|이메일로 받기)$/u;
+  const deliveryChoice = /^(?:알림톡|이메일|팩스|FAX|이메일과 팩스|이메일\+팩스|우편|문자로 받기|등록된 번호로 받기|이메일로 받기)$/u;
   const pickerIcons = {
     "service-symptom": "tool", product: "bag", contract: "folder", appointment: "tool", order: "truck",
     address: "truck", date: "calendar", channel: "chat", document: "file", term: "file", consent: "lock",
@@ -844,7 +844,7 @@
 
     const channels = actions.filter(({ label }) => deliveryChoice.test(label));
     if (channels.length) return picker("channel", "받는 방법", channels, ({ label }) => ({
-      kind: "channel", title: label, icon: /이메일|팩스|우편/u.test(label) ? "file" : "chat",
+      kind: "channel", title: label, icon: /이메일|팩스|FAX|우편/u.test(label) ? "file" : "chat",
     }));
     if (documentPickers.has(screenKey)) return picker("document", "문서 선택", actions, ({ label }) => ({
       kind: "document", title: label,

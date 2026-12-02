@@ -45,6 +45,112 @@ function value(state, title) {
   return state.messages.at(-1).items.find((item) => item.title === title)?.detail;
 }
 
+function companyDocument(name, now) {
+  const chat = begin(37, now);
+  assert.equal(go(chat, name).screen.id, "documentAuthority");
+  assert.equal(go(chat, "계약자 본인").screen.id, "documentAuth");
+  assert.equal(approve(chat).screen.id, "s3");
+  assert.equal(go(chat, "계약 확인").screen.id, "s5");
+  return chat;
+}
+
+test("37 checks Seoul issuance dates only for one-time certificates after contract verification", () => {
+  for (const [name, cutoff, early] of [
+    ["4대보험 완납증명서", 15, "insuranceAvailability"],
+    ["건강·연금 완납증명서", 15, "insuranceAvailability"],
+    ["국세 완납증명서", 5, "taxAvailability"],
+    ["지방세 완납증명서", 5, "taxAvailability"]
+  ]) {
+    const time = (day) => `2026-12-${String(day).padStart(2, "0")}T00:00:00+09:00`;
+    const before = companyDocument(name, time(cutoff - 1));
+    const earlyState = go(before, "일회성");
+    assert.equal(earlyState.screen.id, early);
+    assert.match(earlyState.messages.at(-1).text, new RegExp(`12월 완납증명서는 ${cutoff}일 이후`));
+    assert.equal(go(before, "전월분 받기").screen.id, "s7");
+    go(before, "이메일");
+    const mailed = go(before, "발송 요청", { "이메일 주소": "previous@example.com" });
+    assert.equal(value(mailed, "서류 기간"), "전월분");
+    assert.equal(value(mailed, "수신 이메일"), "p••@example.com");
+
+    const boundary = companyDocument(name, time(cutoff));
+    assert.equal(go(boundary, "일회성").screen.id, "documentSameDayReview");
+    assert.ok(boundary.getState().actions.some(({ label }) => label === "오늘 발송 가능 여부 확인"));
+
+    let now = time(cutoff - 1);
+    const after = companyDocument(name, () => now);
+    now = time(cutoff + 1);
+    assert.equal(go(after, "일회성").screen.id, "s7");
+    go(after, "FAX");
+    assert.equal(value(go(after, "발송 요청", { "FAX 번호": "02-1234-9876" }), "서류 기간"), "당월분");
+  }
+});
+
+test("37 offers regular schedules on early dates and requires the recipients for each chosen channel", () => {
+  const channels = [
+    ["이메일", ["이메일 주소"], ["a••@example.com", undefined]],
+    ["FAX", ["FAX 번호"], [undefined, "••-••••-9876"]],
+    ["이메일+팩스", ["이메일 주소", "FAX 번호"], ["a••@example.com", "••-••••-9876"]]
+  ];
+  for (const [channel, required, masked] of channels) {
+    const chat = companyDocument("국세 완납증명서", "2026-12-02T10:00:00+09:00");
+    go(chat, "정기성");
+    assert.equal(go(chat, "이 날짜로 계속", { "정기 발송일": "29일" }).screen.id, "s6");
+    assert.equal(go(chat, "이 날짜로 계속", { "정기 발송일": "28일" }).screen.id, "s7");
+    const form = go(chat, channel);
+    assert.deepEqual(Array.from(form.fields, ({ label }) => label), required);
+    const blank = Object.fromEntries(required.map((label) => [label, ""]));
+    assert.equal(go(chat, "발송 요청", blank).screen.id, form.screen.id);
+    if (required.includes("FAX 번호")) {
+      assert.match(go(chat, "발송 요청", { "FAX 번호": "1234" }).fields.find(({ label }) => label === "FAX 번호").error, /지역번호/);
+    }
+    const result = go(chat, "발송 요청", { "이메일 주소": "account@example.com", "FAX 번호": "02-1234-9876" });
+    assert.equal(result.screen.id, "s8");
+    assert.equal(value(result, "발송 방식"), channel);
+    assert.equal(value(result, "정기 발송일"), "28일");
+    assert.equal(value(result, "서류 기간"), undefined);
+    assert.equal(value(result, "수신 이메일"), masked[0]);
+    assert.equal(value(result, "수신 팩스"), masked[1]);
+    assert.doesNotMatch(JSON.stringify(result.messages), /account@example\.com|02-1234-9876/);
+  }
+});
+
+test("38 offers a memo only for verified pending-delivery orders without claiming cancellation", () => {
+  const openOrder = (label) => {
+    const chat = begin(38);
+    go(chat, "주문 확인");
+    go(chat, "주문 조회", { 이름: "김매직", "휴대폰 번호": "010-0000-1234", 주소: "서울 영등포구 문래동" });
+    return [chat, go(chat, label)];
+  };
+  const [chat] = openOrder("직수 정수기 · 구독 · 납품대기");
+  assert.equal(value(go(chat, "주문 메모로 남기기"), "주문번호"), "DL-261125-001");
+  const preview = go(chat, "메모 요청 확인", { "주문에 남길 내용": "연락 가능한 시간을 확인해 주세요." });
+  assert.equal(preview.screen.id, "pendingOrderMemoReview");
+  assert.equal(value(preview, "배송 상태"), "납품대기");
+  assert.ok(preview.actions.every(({ label }) => !/취소|설치 담당자/.test(label)));
+  for (const text of ["비데 · 납품생성", "식기세척기 · 출고"]) {
+    const [, state] = openOrder(text);
+    assert.ok(state.actions.every(({ label }) => label !== "주문 메모로 남기기"));
+  }
+});
+
+test("39 asks before carrying forward duplicate payment and keeps the same-day counselor fallback", () => {
+  const deposit = (suffix) => {
+    const chat = begin(39);
+    go(chat, "이중 결제·가상계좌 입금");
+    go(chat, "계약 확인", { "계약 또는 제품명": `SK-261125-${suffix}` });
+    approve(chat);
+    return [chat, go(chat, "가상계좌 입금 처리 확인")];
+  };
+  const [, today] = deposit("039");
+  assert.equal(today.screen.id, "depositTomorrow");
+  assert.ok(today.actions.some(({ label }) => label === "상담사 연결"));
+  for (const [approval, target] of [["다음 달 구독료에 반영 동의", "depositCarryRequest"], ["반영하지 않고 환불 확인", "duplicateDepositPeriod"]]) {
+    const [chat] = deposit("044");
+    assert.equal(go(chat, "다음 달 구독료에 반영 요청").screen.id, "depositCarryDecision");
+    assert.equal(go(chat, approval).screen.id, target);
+  }
+});
+
 test("41 routes the excluded oven away from Kyungdong and masks the contact SMS recipient", () => {
   const excluded = begin(41);
   go(excluded, "모델명 입력");
@@ -122,24 +228,34 @@ test("42 blocks unknown membership and keeps the selected termination request", 
   assert.equal(value(review, "해약 희망일"), "2026년 12월 10일(목)");
   assert.equal(value(review, "해약 사유"), "이사 예정");
   assert.equal(value(review, "납입 예정금액"), "상담 확인 필요");
+  assert.match(review.messages.at(-1).text, /납부 후 해약/);
+
+  const retaining = begin(42, "2026-11-25T09:00:00+09:00");
+  go(retaining, "자동연장 거부");
+  go(retaining, "대상 계약 확인");
+  approve(retaining);
+  go(retaining, "원복 불가 안내 확인");
+  assert.match(go(retaining, "유지하기").messages.at(-1).text, /최대 7년/);
 });
 
-test("43 verifies the contract before giving an order-specific benefit or an exchange review", () => {
+test("43 verifies the contract for benefits and unopened physical gift exchange without a defect time gate", () => {
   const chat = begin(43);
   go(chat, "혜택 종류·발송일");
   assert.equal(go(chat, "계약 확인", { "계약 또는 제품명": "SK-261125-061" }).screen.id, "giftAuth");
   assert.equal(value(approve(chat), "혜택 종류"), "네이버페이");
   const exchange = begin(43);
   go(exchange, "사은품 변경");
+  assert.equal(go(exchange, "실물 사은품").screen.id, "s4");
+  assert.equal(go(exchange, "아직 개봉하거나 사용하지 않았어요").screen.id, "giftChangeLookup");
   go(exchange, "계약 확인", { "계약 또는 제품명": "SK-261125-062" });
-  assert.equal(value(approve(exchange), "사은품"), "휴대용 선풍기");
-  assert.equal(value(go(exchange, "아직 개봉하거나 사용하지 않았어요"), "사은품"), "휴대용 선풍기");
-  const late = go(exchange, "받은 지 7일이 지났어요");
-  assert.equal(late.screen.id, "giftLate");
-  assert.equal(value(late, "사은품"), "휴대용 선풍기");
+  const exchangeReview = approve(exchange);
+  assert.equal(exchangeReview.screen.id, "giftReview");
+  assert.equal(value(exchangeReview, "사은품"), "휴대용 선풍기");
+  assert.ok(exchangeReview.actions.every(({ label }) => !/7일/.test(label)));
   for (const [target, benefit] of [["직수 정수기", "구독 포인트"], ["SK-261125-061", "네이버페이"]]) {
     const digital = begin(43);
     go(digital, "사은품 변경");
+    go(digital, "포인트·네이버페이");
     go(digital, "계약 확인", { "계약 또는 제품명": target });
     const shown = approve(digital);
     assert.equal(shown.screen.id, "digitalGiftChange");
@@ -149,9 +265,44 @@ test("43 verifies the contract before giving an order-specific benefit or an exc
   for (const label of ["사은품 변경", "불량 또는 판매처 문의"]) {
     const unknown = begin(43);
     go(unknown, label);
+    if (label === "사은품 변경") go(unknown, "포인트·네이버페이");
+    else go(unknown, "판매처 연락 요청");
     go(unknown, "계약 확인", { "계약 또는 제품명": "UNKNOWN-777" });
     assert.equal(approve(unknown).screen.id, "giftUnconfirmed");
     assert.ok(unknown.getState().actions.every(({ label: action }) => !/개봉|불량/.test(action)));
+  }
+});
+
+test("43 separates the seven-day defective gift branch and checks all parcel recipient fields", () => {
+  const support = (dateChoice) => {
+    const chat = begin(43);
+    go(chat, "불량 또는 판매처 문의");
+    assert.equal(go(chat, "사은품 불량").screen.id, "giftReceivedDate");
+    return [chat, go(chat, dateChoice)];
+  };
+  const [, late] = support("받은 지 7일이 지났어요");
+  assert.equal(late.screen.id, "giftLate");
+  assert.equal(late.fields.length, 0);
+  const [eligible, lookup] = support("받은 지 7일 이내예요");
+  assert.equal(lookup.screen.id, "giftSupportLookup");
+  go(eligible, "계약 확인", { "계약 또는 제품명": "SK-261125-062" });
+  const proof = approve(eligible);
+  assert.equal(proof.screen.id, "giftEvidence");
+  assert.match(value(proof, "준비할 사진"), /불량/);
+  assert.equal(value(proof, "사은품"), "휴대용 선풍기");
+  for (const [phone, address, expected] of [
+    ["010-0000-0062", "서울 영등포구 문래동", "parcelGift"],
+    ["010-0000-1234", "서울 영등포구 문래동", "parcelProduct"],
+    ["010-0000-0062", "서울 영등포구 여의도동", "unmatchedParcel"]
+  ]) {
+    const chat = begin(43);
+    go(chat, "주문하지 않은 택배");
+    go(chat, "송장 정보로 주문 확인");
+    const result = go(chat, "배송 정보 확인", { 이름: "김매직", "휴대폰 번호": phone, 주소: address });
+    assert.equal(result.screen.id, expected);
+    if (expected === "parcelGift") assert.equal(value(result, "제품코드"), "FRGMEGAICEFAN");
+    if (expected === "parcelProduct") assert.equal(value(result, "주문번호"), "DL-261125-001");
+    if (expected === "unmatchedParcel") assert.equal(value(result, "배송 구분"), undefined);
   }
 });
 
@@ -220,6 +371,17 @@ test("44 separates uncertain standalone cost, contact reuse and masked notice", 
   const notice = go(chat, "접수 안내 알림톡 받기");
   assert.equal(value(notice, "받는 방법"), "알림톡");
   assert.equal(value(notice, "받는 번호"), "010-••••-0009");
+});
+
+test("44 shows separate sink-top guidance and the sourced hose configurations without invented dimensions", () => {
+  const chat = begin(44);
+  const countertop = go(chat, "싱크대 상판 타공 가능 여부");
+  assert.equal(countertop.screen.id, "countertopGuide");
+  assert.equal(countertop.fields.length, 0);
+  const guide = go(chat, "타공 크기·호스 안내");
+  assert.equal(value(guide, "정수기 호스 구성"), "급수만 · 급수+배수 · 급수+배수+조리수 밸브");
+  assert.equal(value(guide, "식기세척기"), "용량과 모델에 따라 확인");
+  assert.doesNotMatch(JSON.stringify(guide.messages.at(-1)), /\d\s*(?:mm|cm|㎜)/);
 });
 
 test("44 resolves a shared verified number by registered address and carries the chosen product into 09", () => {
@@ -419,6 +581,18 @@ test("46 will not offer any order or refund account unless all three identity fi
   }
 });
 
+test("46 explains ordinary cancellation with no prepayment and omits a refund account", () => {
+  const chat = begin(46);
+  go(chat, "선납 환불 확인");
+  go(chat, "대상 주문 조회", { 이름: "김매직", "휴대폰 번호": "010-0000-0013", 주소: "서울 영등포구 문래동" });
+  go(chat, "직수 정수기 주문 선택");
+  const result = go(chat, "이 주문이 맞아요");
+  assert.equal(result.screen.id, "refundNotApplicable");
+  assert.equal(value(result, "주문번호"), "DL-261125-013");
+  assert.equal(value(result, "선납 환불"), "대상 없음");
+  assert.equal(value(result, "환불 계좌"), undefined);
+});
+
 test("47 separates same-day re-payment and matches all virtual deposit fields before evidence review", () => {
   const card = begin(47);
   go(card, "제휴카드로 다시 결제");
@@ -455,23 +629,29 @@ test("47 keeps unknown contracts away from refunds or card re-payment details", 
   assert.equal(value(refund, "입금 완료일"), "2026년 11월 24일");
 });
 
-test("47 requires the completed filter service and matched collection record before account review", () => {
-  for (const [suffix, expected] of [["053", "switchRefundVerified"], ["054", "switchRefundReview"]]) {
+test("47 sends completed filter work to cancellation and only refunds a matched charge without completed work", () => {
+  for (const [suffix, expected] of [["053", "switchCancellation"], ["054", "switchRefundReview"], ["067", "switchRefundVerified"]]) {
     const chat = begin(47);
     go(chat, "교체·전환·명의변경");
     go(chat, "계약 확인", { "계약 또는 제품명": `SK-261125-${suffix}` });
     approve(chat);
     const result = go(chat, "전환 멤버십");
     assert.equal(result.screen.id, expected);
-    if (suffix === "054") continue;
-    assert.equal(value(result, "처리 내역"), "부품 사용 확인");
+    if (suffix === "053") {
+      assert.equal(value(result, "처리 내역"), "부품 사용 확인");
+      assert.equal(go(chat, "해약 상담으로 이동").scenario.no, 7);
+    }
+    if (suffix !== "067") continue;
+    assert.equal(value(result, "처리 내역"), "전체 필터 교체·부품 사용 기록 없음");
     const account = go(chat, "2026년 11월 필터 교체비 선택");
-    assert.equal(value(account, "대상 계약"), "SK-••••-5053");
+    assert.equal(value(account, "대상 계약"), "SK-••••-5067");
     assert.equal(value(account, "필터 교체비 납부"), "2026년 11월 · 29,900원");
     const review = go(chat, "환불 정보 확인");
+    assert.equal(review.screen.id, "switchRefundAccountReview");
     assert.equal(value(review, "환불 사유"), "전환 멤버십");
     assert.equal(value(review, "필터 교체비 납부"), "2026년 11월 · 29,900원");
     assert.equal(value(review, "처리 상태"), "계약자 명의 확인 필요");
+    assert.equal(go(chat, "해약 상담으로 이동").scenario.no, 7);
   }
   const retry = begin(47);
   go(retry, "제휴카드로 다시 결제");
@@ -480,6 +660,25 @@ test("47 requires the completed filter service and matched collection record bef
   const consultation = go(retry, "제휴카드 재결제 상담");
   assert.equal(value(consultation, "현재 결제수단"), value(payment, "현재 결제수단"));
   assert.equal(value(consultation, "다시 결제할 금액"), "29,900원");
+});
+
+test("47 checks the cancellation and payment dates for replacement subscription refunds", () => {
+  for (const [suffix, expected] of [["068", "replacementRefundVerified"], ["069", "replacementRefundReview"]]) {
+    const chat = begin(47);
+    go(chat, "교체·전환·명의변경");
+    go(chat, "계약 확인", { "계약 또는 제품명": `SK-261125-${suffix}` });
+    approve(chat);
+    const outcome = go(chat, "교체 구독");
+    assert.equal(outcome.screen.id, expected);
+    if (suffix === "068") {
+      assert.equal(value(outcome, "해약 신청일"), value(outcome, "결제일"));
+      const refund = go(chat, "2026년 11월 출금 건 선택");
+      assert.equal(value(refund, "확인된 출금액"), "29,900원");
+    } else {
+      assert.equal(value(outcome, "확인된 출금액"), undefined);
+      assert.equal(outcome.fields.length, 0);
+    }
+  }
 });
 
 test("48 approved transaction delivery masks the recipient and applies the 10th inclusive deadline", () => {
@@ -495,7 +694,26 @@ test("48 approved transaction delivery masks the recipient and applies the 10th 
     go(retroactive, "전월분 소급 발행");
     go(retroactive, "계약 확인");
     assert.equal(approve(retroactive).screen.id, target);
+    const [label, expected] = day === "10"
+      ? ["발행 가능 여부 확인 요청", "receiptPriorMonthReview"]
+      : ["신청월 발행 조건 확인", "receiptCurrentMonthReview"];
+    assert.equal(go(retroactive, label).screen.id, expected);
   }
+});
+
+test("48 distinguishes card and tax limitations and offers authorized payment change without changing the receipt status", () => {
+  for (const [suffix, expected] of [["049", "taxReceiptConflict"], ["051", "s3"]]) {
+    const chat = begin(48);
+    go(chat, "전월분 소급 발행");
+    go(chat, "계약 확인", { "계약 또는 제품명": `SK-261125-${suffix}` });
+    assert.equal(approve(chat).screen.id, expected);
+    assert.equal(go(chat, "다음 달 현금영수증 발행 조건 확인").screen.id, "receiptPaymentChange");
+    assert.equal(go(chat, "결제정보 변경").scenario.no, 3);
+  }
+  const taxNumber = begin(48);
+  go(taxNumber, "발행번호 안내");
+  go(taxNumber, "계약 확인", { "계약 또는 제품명": "SK-261125-049" });
+  assert.match(approve(taxNumber).messages.at(-1).text, /이번 달에 발행된 세금계산서를 취소/);
 });
 
 test("48 protects receipt-number and retroactive lookup and checks approval date and suffix", () => {
@@ -580,7 +798,7 @@ test("49 SMS verification does not authorize unrelated customer consent data", (
     const { verification } = go(chat, "인증번호 받기", inputs);
     const unknown = go(chat, "확인", { 인증번호: verification.code });
     assert.equal(unknown.screen.id, "consentCustomerNotFound");
-    assert.ok(unknown.actions.every(({ label }) => !/동의|항목 확인/.test(label)));
+    assert.deepEqual(Array.from(unknown.actions, ({ label }) => label), ["다른 문의", "여기서 마치기"]);
   }
 });
 

@@ -701,7 +701,9 @@ test("advance AS contact links keep the verified AS or move appointment", () => 
   const open = (phone) => {
     const direct = begin(34);
     chooseAvailable(direct, "휴대폰 확인");
-    return verifyPhone(direct, `010-0000-${phone}`);
+    const verified = verifyPhone(direct, `010-0000-${phone}`);
+    return verified.actions.some(({ label }) => label === "방문 주소 확인")
+      ? chooseAvailable(direct, "방문 주소 확인", { 주소: "서울 영등포구 문래동" }) : verified;
   };
   assert.equal(open("0008").screen.id, "s4");
   assert.equal(open("0002").screen.id, "visitMultipleCustomers");
@@ -718,6 +720,7 @@ test("care scheduling resumes on the same contract only after completed payment"
   chooseAvailable(chat, "휴대폰 확인");
   verifyPhone(chat);
   chooseAvailable(chat, "계약 확인", { "계약 또는 제품명": "SK-261125-031", 주소: "서울 영등포구 문래동" });
+  chooseAvailable(chat, "당월 방문 일정 확인");
   chooseAvailable(chat, "요금 납부 안내");
   const entry = chat.getState();
   const link = entry.actions.find(({ label }) => /납부/.test(label));
@@ -745,6 +748,7 @@ test("pickup date changes require an offered date and route same-day requests to
     chooseAvailable(chat, "휴대폰 확인");
     verifyPhone(chat);
     chooseAvailable(chat, "회수 계약 조회", { "계약 또는 제품명": contract });
+    chooseAvailable(chat, "회수일·기사 연락");
     chooseAvailable(chat, "계속하기");
     chooseAvailable(chat, "회수일 변경");
     return chat;
@@ -909,17 +913,18 @@ test("sole-proprietor and ordinary payment requests retain their workflows", () 
   }
 });
 
-test("giro documents use contract-holder phone verification without corporate intake", () => {
+test("24 verifies the contract holder for a virtual account and excludes corporate-only giro", () => {
   const chat = begin(24);
   const entryOptions = Array.from(chat.getState().actions, ({ label }) => label);
-  assert.deepEqual(entryOptions, ["휴대폰 확인"]);
+  assert.deepEqual(entryOptions, ["지로 재발송", "가상계좌 재발송", "지로 발송 확인", "지로 발송 누락 확인"]);
 
+  chooseAvailable(chat, "가상계좌 재발송");
   chat.choose("휴대폰 확인");
   const code = requestPhoneCode(chat, "010-0000-1234").verification.code;
   const verified = chat.choose("확인", { 인증번호: code });
-  assert.equal(verified.screen.id, "s1");
-  assert.ok(verified.actions.some(({ label }) => label === "지로 고지서 다시 받기"));
-  assert.ok(verified.actions.some(({ label }) => label === "가상계좌확인서 받기"));
+  assert.equal(verified.screen.id, "fixedAccountState");
+  assert.ok(verified.actions.some(({ label }) => label === "계약 확인"));
+  assert.equal(chooseAvailable(begin(24), "지로 재발송").screen.id, "giroScopeExcluded");
 });
 
 test("ownership transfer keeps the sole-proprietor registration field", () => {
@@ -975,28 +980,13 @@ test("ownership transfer separates package, prepaid and cross package restrictio
   }
 });
 
-test("a sole proprietor can group giro notices by contract", () => {
+test("25 rejects giro grouping for a sole proprietor under the authoritative scope", () => {
   const chat = new SKIXChat(SKIX_SCENARIOS);
   assert.equal(chat.submit("개인사업자 지로 고지서 합치기").scenario?.no, 25);
-  chat.choose("휴대폰 확인");
-  const code = requestPhoneCode(chat, "010-0000-1234").verification.code;
-  chat.choose("확인", { 인증번호: code });
-  chat.choose("계약 확인");
-  chat.choose("계약 확인", { "계약 또는 제품명": "직수 정수기" });
-  chat.choose("한 장으로 받기");
-  const selection = chat.choose("확인", {
-    "첫 번째 계약": "직수 정수기",
-    "두 번째 계약": "공기청정기",
-    "대표 계약": "직수 정수기",
-  });
-  assert.deepEqual(Array.from(selection.actions, ({ label }) => label), ["우편", "이메일"]);
-  const result = chat.choose("이메일");
-  assert.equal(result.screen.id, "s6");
-  const value = (title) => result.messages.at(-1).items.find((entry) => entry.title === title)?.detail;
-  assert.equal(value("대표 계약"), "직수 정수기");
-  assert.equal(value("통합 대상 계약"), "직수 정수기 · 공기청정기");
-  assert.equal(value("요청한 고지서 수령 방법"), "이메일");
-  assert.equal(value("처리 상태"), "담당자 확인 필요");
+  const excluded = chooseAvailable(chat, "지로 통합발행");
+  assert.equal(excluded.screen.id, "giroScopeExcluded");
+  assert.equal(excluded.fields.length, 0);
+  assert.deepEqual(Array.from(excluded.actions, ({ label }) => label), ["추가 문의", "상담 종료"]);
 });
 
 test("termination documents require a verified contract owner and every selected contract to match", () => {
@@ -1056,24 +1046,13 @@ test("termination documents require a verified contract owner and every selected
   cannotSend(unconfirmed);
 });
 
-test("giro and payment grouping require known contracts and verified authority", () => {
+test("payment grouping requires known contracts and verified authority", () => {
   function authorize(no, phone = "010-0000-1234") {
     const chat = begin(no);
     chooseAvailable(chat, "휴대폰 확인");
     verifyPhone(chat, phone);
     return chat;
   }
-  const giro = authorize(25);
-  const unknownGiro = chooseAvailable(giro, "계약 확인", { "계약 또는 제품명": "알수없는계약" });
-  assert.equal(unknownGiro.screen.id, "giroGroupUnconfirmed");
-  assert.ok(unknownGiro.actions.some(({ label }) => label === "상담사 연결"));
-  chooseAvailable(giro, "계약 다시 확인");
-  chooseAvailable(giro, "계약 확인", { "계약 또는 제품명": "직수 정수기" });
-  chooseAvailable(giro, "한 장으로 받기");
-  assert.equal(chooseAvailable(giro, "확인", {
-    "첫 번째 계약": "직수 정수기", "두 번째 계약": "미확인 계약", "대표 계약": "직수 정수기",
-  }).screen.id, "giroGroupUnconfirmed");
-
   const merge = authorize(26);
   chooseAvailable(merge, "계약 선택하기");
   const unknownMerge = chooseAvailable(merge, "확인", {
@@ -1108,15 +1087,14 @@ test("subscription consultation retains signup and replacement without corporate
     "신규 가입", "기존 제품 교체", "신청한 가입 상품 재확인", "제품 관리 방법·멤버십", "제휴카드 혜택",
   ]);
   assert.equal(chat.choose("법인 견적").screen.id, "s1");
-  chat.choose("신규 가입");
-  const application = chat.choose("희망 제품 확인", { "제품명 또는 모델명": "직수 정수기" });
-  assert.equal(application.screen.id, "applicationStatus");
-  assert.equal(chat.choose("아직 상담을 신청하지 않았어요").screen.id, "s5");
+  assert.equal(chooseAvailable(chat, "신규 가입").screen.id, "applicationStatus");
+  assert.equal(chooseAvailable(chat, "아직 상담을 신청하지 않았어요").screen.id, "subscriptionModelKnown");
+  assert.equal(chooseAvailable(chat, "모델을 알고 있어요").screen.id, "s2");
+  assert.equal(chooseAvailable(chat, "희망 제품 확인", { "제품명 또는 모델명": "직수 정수기" }).screen.id, "s5");
 
   const replacement = begin(31);
   chooseAvailable(replacement, "기존 제품 교체");
-  chooseAvailable(replacement, "교체 제품 확인", { "제품명 또는 모델명": "직수 정수기" });
-  assert.equal(chooseAvailable(replacement, "36~41개월 사용").screen.id, "replacementBranch");
+  assert.equal(chooseAvailable(replacement, "교체 제품 확인", { "제품명 또는 모델명": "직수 정수기" }).screen.id, "replacementBranch");
 });
 
 test("contract-related membership and callback inquiries reject unmatched records", () => {
@@ -1167,13 +1145,11 @@ test("a sole proprietor can still request a business registration document", () 
   chat.choose("계약자 본인");
   assert.equal(approvePass(chat).screen.id, "s3");
   chat.choose("계약 확인", { "계약 또는 제품명": "직수 정수기" });
-  chat.choose("한 번 받기");
-  chat.choose("이메일");
-  const result = chat.choose("발송 요청", { "이메일 주소": "solo@example.com" });
-  assert.equal(result.screen.id, "s8");
+  const result = chat.choose("일회성");
+  assert.equal(result.screen.id, "documentBusinessSingleReview");
   assert.match(result.messages.at(-1).text, /사업자등록증.*발송/);
-  assert.equal(result.messages.at(-1).items.find(({ title }) => title === "수신 이메일")?.detail, "s••@example.com");
-  assert.ok(result.messages.every(({ text }) => !text.includes("solo@example.com")));
+  assert.deepEqual(Array.from(result.actions, ({ label }) => label), ["상담사 연결", "발송 구분 다시 선택", "여기서 마치기"]);
+  assert.equal(result.fields.length, 0);
 });
 
 test("installation cancellation verifies the selected order and keeps a dispatch handoff pending", () => {
@@ -1305,13 +1281,13 @@ test("regular document sending accepts only an offered monthly date", () => {
   chat.choose("계약자 본인");
   approvePass(chat);
   chat.choose("계약 확인", { "계약 또는 제품명": "직수 정수기" });
-  chat.choose("매월 받기");
+  chat.choose("정기성");
   const invalid = chat.choose("이 날짜로 계속", { "정기 발송일": "1일" });
   assert.equal(invalid.screen.id, "s6");
   assert.match(invalid.fields[0].error, /12일/);
   assert.equal(chat.choose("이 날짜로 계속", { "정기 발송일": "매월 말일" }).screen.id, "s7");
-  chooseAvailable(chat, "이메일과 팩스");
-  const result = chooseAvailable(chat, "발송 요청", { "이메일 주소": "test@example.com", "팩스 번호": "02-0000-1234" });
+  chooseAvailable(chat, "이메일+팩스");
+  const result = chooseAvailable(chat, "발송 요청", { "이메일 주소": "test@example.com", "FAX 번호": "02-0000-1234" });
   const card = result.messages.at(-1);
   assert.equal(card.items.find(({ title }) => title === "정기 발송일")?.detail, "매월 말일");
   assert.equal(card.items.find(({ title }) => title === "수신 이메일")?.detail, "t••@example.com");
