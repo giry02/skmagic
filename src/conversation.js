@@ -378,14 +378,40 @@
 
   function privateField(field) {
     return field && (field.type === "password" || field.type === "email" || field.type === "tel"
-      || /이름|성함|연락처|전화번호|주소|카드번호|계좌번호|생년월일|인증번호|사업자등록번호|계약\s*번호|주문\s*번호/.test(field.label));
+      || /이름|성함|성명|휴대폰|연락처|전화번호|팩스|FAX|이메일|주소|배송지|카드번호|계좌번호|생년월일|인증번호|유효기간|사업자등록번호/.test(field.label)
+      || /(?:계약|주문|신청|접수)\s*번호(?!\s*(?:또는|\/))/.test(field.label));
   }
 
   function inputEcho(field, value) {
     if (!value) return field.skipLabel ?? "건너뛰기";
-    const identifyingValue = /계약|주문/.test(field.label)
-      && /(?:\d[\s-]*){7,}|^(?:CT|DL|ORD)[-\d]/i.test(value);
-    return privateField(field) || identifyingValue ? field.label + " 입력" : value;
+    return privateField(field) || identifyingInput(field, value) ? field.label + " 입력" : value;
+  }
+
+  function identifyingInput(field, value) {
+    return /계약|주문|신청|접수/.test(field.label) && /(?:\d[\s-]*){7,}|^(?:CT|DL|ORD|APP|AS|ES|NC)[-\d]/i.test(value);
+  }
+
+  function reviewedInput(field, value) {
+    if (!value) return "입력하지 않았어요";
+    const label = field.label;
+    const digits = value.replace(/\D/g, "");
+    if (/인증번호|생년월일|유효기간|비밀번호/.test(label)) return "••••••";
+    if (/이름|성함|성명/.test(label)) return Array.from(value)[0] + "○○";
+    if (field.type === "email" || /이메일/.test(label)) {
+      const address = /^(\S)[^\s@]*@([^\s@]+)$/u.exec(value);
+      return address ? `${address[1]}••@${address[2]}` : "••••";
+    }
+    if ((field.type === "tel" || /휴대폰|전화|연락처|팩스|FAX/.test(label)) && digits.length >= 9) {
+      return `${digits.slice(0, digits.startsWith("02") ? 2 : 3)}-••••-${digits.slice(-4)}`;
+    }
+    if (/사업자등록번호|카드번호|계좌번호/.test(label) && digits.length >= 8) return "••••-" + digits.slice(-4);
+    if (identifyingInput(field, value)) return digits.length > 4 ? "••••-" + digits.slice(-4) : "••••";
+    if (/주소|배송지/.test(label)) {
+      const locality = /^(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|[가-힣]{2,7}(?:도|시))\s+)?[가-힣]{1,8}(?:시|군|구)(?:\s+[가-힣]{1,8}(?:구|읍|면|동|리|로|길))?(?=\s|$)/u.exec(value)?.[0];
+      return locality ? locality + " •••" : "상세 주소 비공개";
+    }
+    if (privateField(field)) return "••••";
+    return field.options?.find((option) => typeof option === "object" && option.value === value)?.label ?? value;
   }
 
   function promptForField(error) {
@@ -523,31 +549,30 @@
       }
       section.append(options);
     }
-    if (inputProgress && Object.keys(inputProgress.values).length) {
-      const restart = button("다시 입력");
-      restart.addEventListener("click", () => {
-        inputProgress = null;
-        addInputMessage("bot", "이 단계의 입력값을 다시 받을게요.");
-        update({ focus: true });
-      });
-      tools.append(restart);
-    }
     if (tools.childElementCount) section.append(tools);
     return section;
   }
 
-  function smsApplicantFields(fields) {
-    const list = element("ul", "sms-applicant-fields");
-    for (const field of fields) {
-      const completed = Boolean(inputProgress && Object.hasOwn(inputProgress.values, field.id));
-      const current = pendingField()?.id === field.id && inputProgress?.fields.includes(field);
-      const item = element("li", "sms-applicant-field");
-      if (current) item.setAttribute("aria-current", "step");
-      const state = completed ? "입력 완료" : current ? "입력할 차례" : "필수";
-      item.append(element("span", "", field.label), element("span", "sms-applicant-field-status", state));
-      list.append(item);
+  function renderInputReview(title) {
+    const review = element("div", title ? "input-review input-review-card" : "input-review");
+    review.dataset.inputReview = "";
+    if (title) review.append(element("h3", "", title));
+    const fields = element("dl", "input-review-fields");
+    for (const field of inputProgress.fields) {
+      const row = element("div", "input-review-row");
+      row.append(element("dt", "", field.label), element("dd", "", reviewedInput(field, inputProgress.values[field.id])));
+      fields.append(row);
     }
-    return list;
+    const restart = button("다시 입력");
+    restart.addEventListener("click", () => {
+      inputProgress.values = Object.create(null);
+      input.value = "";
+      secureInput.value = "";
+      promptForField();
+      update({ focus: true });
+    });
+    review.append(fields, restart);
+    return review;
   }
 
   function smsApplicantButton(action, primary = false) {
@@ -582,7 +607,6 @@
       group.append(option);
       return [type, option];
     });
-    const fields = element("div");
     const consent = element("label", "sms-applicant-consent");
     const checkbox = element("input");
     checkbox.type = "checkbox";
@@ -612,13 +636,12 @@
     function sync() {
       for (const [type, option] of types) option.setAttribute("aria-pressed", String(type === draft.type));
       const labels = draft.type === "business" ? ["이름", "휴대폰 번호", "사업자등록번호"] : ["이름", "휴대폰 번호"];
-      fields.replaceChildren(smsApplicantFields(labels.map((label) => ({ label }))));
       scope.textContent = labels.join("·") + "를 휴대폰 확인에 이용해요.";
       checkbox.checked = draft.accepted;
       confirm.disabled = !draft.accepted;
     }
     sync();
-    card.append(element("span", "sms-applicant-label", "신청자 유형"), group, fields, consent, actions);
+    card.append(element("span", "sms-applicant-label", "신청자 유형"), group, consent, actions);
   }
 
   function renderSmsCountdown(expiresAt) {
@@ -639,7 +662,7 @@
   function renderSmsApplicant(flow) {
     const { stage, type, maskedPhone, expiresAt, attemptsRemaining } = flow.smsApplicant;
     const title = {
-      consent: "신청자 정보 확인", intake: "신청자 정보 입력", code: "휴대폰 인증번호 확인",
+      consent: "신청자 정보 확인", intake: "신청자 정보 확인", code: "휴대폰 인증번호 확인",
       failed: "휴대폰 확인 실패", declined: "개인정보 이용 동의하지 않음",
     }[stage];
     const card = element("section", "sms-applicant-card");
@@ -662,9 +685,7 @@
         element("span", "", "개인정보 수집 및 이용 동의 완료"));
       card.append(checked);
     }
-    if (stage === "intake") {
-      card.append(smsApplicantFields(inputProgress?.fields || []));
-    } else if (stage === "code") {
+    if (stage === "code") {
       if (maskedPhone) {
         const destination = element("div", "sms-applicant-destination");
         destination.append(element("span", "", "수신 휴대폰 번호"), element("strong", "", maskedPhone));
@@ -679,9 +700,10 @@
     if (error) card.append(element("p", "sms-applicant-error", error));
     const tools = renderInputTools(flow);
     if (tools.childElementCount) card.append(tools);
+    if (inputReviewReady(flow)) card.append(renderInputReview());
     const actions = element("div", "action-list");
     for (const action of flow.actions) {
-      if (action.id === flow.inputSubmitActionId) continue;
+      if (action.id === flow.inputSubmitActionId || !inputActionAvailable(action)) continue;
       const primary = ["인증번호 받기", "확인", "상담사 연결"].includes(action.label);
       actions.append(smsApplicantButton(action, primary));
     }
@@ -1088,10 +1110,23 @@
     return submissions.length === 1 && !submissions[0].disabled ? submissions[0] : null;
   }
 
+  function inputActionAvailable(action) {
+    if (!action.requiresFields || !pendingField()) return true;
+    if (!/주소 검색/.test(action.label)) return false;
+    const address = inputProgress.fields.find((field) => field.label === "주소");
+    return Boolean(address && inputProgress.values[address.id]);
+  }
+
+  function inputReviewReady(flow) {
+    return inputProgress && !pendingField()
+      && flow.actions.some((action) => action.requiresFields && action.id !== flow.inputSubmitActionId);
+  }
+
   function renderWorkflow(flow, picker) {
-    const actions = flow.actions.filter((action) => action.id !== flow.inputSubmitActionId);
+    const actions = flow.actions.filter((action) => action.id !== flow.inputSubmitActionId && inputActionAvailable(action));
     const choices = element("div", "controls");
-    const visual = picker?.actions.filter((action) => action.id !== flow.inputSubmitActionId) ?? actions.filter((action) => action.card);
+    const visual = picker?.actions.filter((action) => action.id !== flow.inputSubmitActionId && inputActionAvailable(action))
+      ?? actions.filter((action) => action.card);
     const visualIds = new Set(visual.map(({ id }) => id));
     const plain = actions.filter(({ id }) => !visualIds.has(id));
     if (flow.screen?.id === "$auth") {
@@ -1107,7 +1142,8 @@
     }
     const inputTools = renderInputTools(flow);
     if (inputTools.childElementCount) choices.append(inputTools);
-    if (picker) choices.append(renderWorkflowPicker(visual, picker.selection));
+    if (inputReviewReady(flow)) choices.append(renderInputReview("입력 내용 확인"));
+    if (picker && visual.length) choices.append(renderWorkflowPicker(visual, picker.selection));
     else if (visual.length) choices.append(renderCardOptions(visual, flow.selection));
     if (flow.bookingReview?.length) {
       choices.append(bookingReviewCard(flow.bookingReview));
@@ -1168,7 +1204,7 @@
   function renderControls(flow, picker) {
     clearTimeout(smsClockTimer);
     controls.replaceChildren();
-    if (flow?.smsApplicant) {
+    if (flow?.smsApplicant && (flow.smsApplicant.stage !== "intake" || inputReviewReady(flow))) {
       const workflow = element("div", "controls");
       workflow.append(renderSmsApplicant(flow));
       controls.append(workflow);
@@ -1189,12 +1225,9 @@
 
   function applyWorkflowAction(action, automatic = false) {
     const progress = inputProgress;
-    if (action.requiresFields && progress && pendingField()) {
-      const address = progress.fields.find((field) => field.label === "주소");
-      if (!/주소 검색/.test(action.label) || !address || !progress.values[address.id]) {
-        composerEntry().focus({ preventScroll: true });
-        return;
-      }
+    if (!inputActionAvailable(action)) {
+      composerEntry().focus({ preventScroll: true });
+      return;
     }
     const next = engine.choose(action.id, progress?.values ?? {}, { echo: !automatic });
     finishWorkflowAction(next, progress, action.requiresFields);
@@ -1244,8 +1277,8 @@
     }
     const next = singleFieldAction(flow.actions);
     const instruction = next
-      ? `입력을 마쳤어요. 위에서 ‘${next.label}’ 버튼을 선택해 주세요.`
-      : "입력을 마쳤어요. 위에서 다음 단계를 선택해 주세요.";
+      ? `입력하신 내용을 확인해 주세요. 맞으면 ‘${next.label}’ 버튼을 눌러 주세요.`
+      : "입력하신 내용을 확인해 주세요.";
     addInputMessage("bot", instruction);
     update({ focus: true });
   }
@@ -1305,7 +1338,7 @@
     const hint = field?.placeholder;
     editor.placeholder = field
       ? field.type === "date" ? "YYYY-MM-DD" : hint && !/예[:시]|example\.com|0000-0000/.test(hint) ? hint : field.label + " 입력"
-      : ready ? "위에서 다음 단계를 선택해 주세요."
+      : ready ? "입력 내용을 확인해 주세요."
         : empty ? "궁금한 내용을 입력해 주세요." : (flow?.screen?.placeholder || "이어서 질문해 보세요");
     if (privateEntry && secureInputHint.textContent !== editor.placeholder) {
       secureInputHint.replaceChildren();
@@ -1314,9 +1347,9 @@
     resizeInput();
     if (focus && !scheduleSheet.open) {
       const pickerHeading = controls.querySelector("#workflow-picker-title");
-      const target = pickerHeading || (blocked || ready
-        ? controls.querySelector(".action:not(:disabled), button:not(:disabled)") || byId("new-chat")
-        : editor);
+      const activeAction = controls.querySelector(".action.primary:not(:disabled)")
+        || controls.querySelector(".action:not(:disabled), button:not(:disabled)");
+      const target = pickerHeading || (blocked || ready ? activeAction || byId("new-chat") : editor);
       target?.focus({ preventScroll: true });
     }
     if (scroll) requestAnimationFrame(() => {

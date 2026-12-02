@@ -618,7 +618,7 @@
         || method === 'PASS 본인인증' && !this.isReusablePass(this.screen.id);
       const confirmsOtp = ['$verifyOtp', '$auditVerifyOtp'].includes(submission?.target);
       const lookupOnInput = this.screen?.lookupOnSubmit || this.screen?.advanceOnSubmit;
-      const advancesOnInput = opensApproval || (confirmsOtp ? this.scenario.no <= 17 : lookupOnInput);
+      const advancesOnInput = lookupOnInput && !opensApproval && !confirmsOtp;
       const inputSubmitActionId = submissions.length === 1 && !submission.disabled && advancesOnInput ? submission.id : null;
       return {
         scenario: this.scenario,

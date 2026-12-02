@@ -31,20 +31,24 @@ test("chat skips approved intermediate buttons and waits for sending, payments a
   assert.equal(addressDraft.inputSubmitActionId, addressDraft.actions.find(({ label }) => label === "다음").id);
 
   const codeEntry = begin(17).showDemoScreen("phoneConfirm");
-  assert.equal(codeEntry.inputSubmitActionId, codeEntry.actions.find(({ label }) => label === "확인").id);
+  assert.ok(codeEntry.actions.some(({ label, requiresFields }) => label === "확인" && requiresFields));
+  assert.equal(codeEntry.inputSubmitActionId, null);
 
   const deliveryDay = begin(37).showDemoScreen("s6");
   assert.equal(deliveryDay.inputSubmitActionId, deliveryDay.actions.find(({ label }) => label === "이 날짜로 계속").id);
 
   for (const [no, screen, label] of [
-    [3, "S05", "PASS 전자서명"], [14, "S03", "주소 확인"], [17, "S04", "주소 확인"], [28, "s2", "PASS 본인인증"]
+    [14, "S03", "주소 확인"], [17, "S04", "주소 확인"]
   ]) {
     const state = begin(no).showDemoScreen(screen);
     assert.equal(state.inputSubmitActionId, state.actions.find((action) => action.label === label).id);
   }
 
   for (const state of [
+    begin(3).showDemoScreen("S04"),
+    begin(3).showDemoScreen("S05"),
     begin(17).showDemoScreen("S06"),
+    begin(28).showDemoScreen("s2"),
     begin(28).showDemoScreen("s4"),
     begin(44).showDemoScreen("s6"),
     begin(45).showDemoScreen("prepaidVirtual")
