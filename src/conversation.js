@@ -1573,6 +1573,12 @@
     byId("catalog-title").textContent = "1차 상담 메뉴";
   }
   renderCatalog();
-  setDrawer(mobileCatalog.matches, false);
-  update();
+  const scenarioParam = phaseOne ? new URLSearchParams(location.search).get("scenario") : null;
+  const linkedScenario = /^\d{1,2}$/.test(scenarioParam ?? "") ? scenarios.get(Number(scenarioParam)) : null;
+  if (linkedScenario) {
+    startWorkflow(linkedScenario);
+  } else {
+    setDrawer(mobileCatalog.matches, false);
+    update();
+  }
 })();

@@ -4,7 +4,7 @@ SK매직의 50개 상담 시나리오 계획을 바탕으로 개인·개인사�
 
 업무는 입력한 계약·주문 정보에 맞춰 진행됩니다. 값 채우기 버튼으로 테스트 데이터를 입력할 수 있습니다. 휴대폰 확인 단계에서는 채팅의 인증 문자에서 해당 요청의 인증번호를 확인할 수 있습니다.
 
-[전체 50개 시나리오 열기](https://giry02.github.io/skmagic/) · [1차 전용판 열기](https://giry02.github.io/skmagic/phase-1.html)
+[전체 50개 시나리오 열기](https://giry02.github.io/skmagic/) · [1차 전용판 열기](https://giry02.github.io/skmagic/phase-1.html) · [Draw.io 설계 기반 2~4차 열기](https://giry02.github.io/skmagic/drawio.html)
 
 상담 메뉴는 1차부터 4차까지 구분하며, 업무명·번호·상담코드로 검색할 수 있습니다. 첫 화면과 초기화 직후에는 1차 목록이 펼쳐집니다. 차수 버튼은 업무 목록 위에 고정되며, 버튼을 누르면 해당 차수의 첫 업무로 이동합니다. 좁은 화면에서는 업무를 고르면 메뉴가 닫히고 대화창이 나타납니다. 같은 대화에서는 확인한 고객의 본인확인을 재사용하고 거래 승인과 전자서명은 해당 단계에서 요청합니다. 상단의 원형 화살표를 누르면 메인 화면으로 돌아가고 본인확인이 초기화됩니다.
 
@@ -28,6 +28,8 @@ Ollama는 기본 주소 `http://127.0.0.1:11434/`에서 실행해야 합니다. 
 ## 화면과 상담 흐름 수정
 
 화면과 상담 로직은 `src/`에서 수정합니다. `node build.cjs`는 전체판 `index.html`을, `node build.cjs --phase-one`은 1차 전용판 `phase-1.html`을 갱신합니다. `node build.cjs --standalone <파일경로>`는 브라우저에서 서버 없이 실행하는 전체 공개용 HTML을 만듭니다.
+
+Draw.io의 2~4차 설계를 실행하려면 `node build.cjs --drawio`로 `drawio.html`을 생성합니다. 이 파일을 브라우저에서 열거나 로컬 서버의 `/drawio.html`을 엽니다. 출력 파일을 정하려면 `node build.cjs --drawio <파일경로>`를 사용합니다.
 
 고객 범위, 인증 및 업무 조회의 회귀 검사는 `node --test tests/workflows.cjs`로 실행합니다.
 

@@ -27,11 +27,12 @@ jobs:
           node-version: "22"
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Build and test both editions
+      - name: Build and test the chatbot editions
         run: |
           mkdir -p _site
           node build.cjs --standalone _site/index.html
           node build.cjs --phase-one
+          node build.cjs --drawio _site/drawio.html
           node --test tests/*.cjs
           cp phase-1.html _site/phase-1.html
       - name: Upload chatbot pages
@@ -50,6 +51,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy both editions
+      - name: Deploy the chatbot editions
         id: deployment
         uses: actions/deploy-pages@v4

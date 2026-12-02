@@ -7,6 +7,13 @@ const { spawn } = require("node:child_process");
 
 const pagePath = path.join(__dirname, "index.html");
 const phaseOnePath = path.join(__dirname, "phase-1.html");
+const drawioPath = path.join(__dirname, "drawio.html");
+const htmlPages = new Map([
+  ["/", pagePath],
+  ["/index.html", pagePath],
+  ["/phase-1.html", phaseOnePath],
+  ["/drawio.html", drawioPath],
+]);
 const port = Number(process.env.SKMAGIC_PORT || 4328);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SKMAGIC_PORT.");
 const model = process.env.SKMAGIC_OLLAMA_MODEL || "qwen3:4b-instruct-2507-q4_K_M";
@@ -296,12 +303,16 @@ const server = http.createServer(async (request, response) => {
   if (!allowedHosts.has(host) || (origin && origin !== `http://${host}`)) {
     return json(response, 403, { error: "로컬 브라우저에서 접속해 주세요." });
   }
-  if (request.method === "GET" && ["/", "/index.html", "/phase-1.html"].includes(request.url)) {
+  const htmlPath = htmlPages.get(request.url.split("?", 1)[0]);
+  if (request.method === "GET" && htmlPath) {
     try {
-      const page = await fs.readFile(request.url === "/phase-1.html" ? phaseOnePath : pagePath);
+      const page = await fs.readFile(htmlPath);
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       response.end(page);
-    } catch {
+    } catch (error) {
+      if (htmlPath === drawioPath && error.code === "ENOENT") {
+        return json(response, 404, { error: "node build.cjs --drawio로 챗봇 화면을 먼저 생성해 주세요." });
+      }
       json(response, 500, { error: "챗봇 화면을 읽을 수 없어요." });
     }
     return;
