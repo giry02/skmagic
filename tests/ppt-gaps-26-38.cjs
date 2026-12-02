@@ -169,7 +169,7 @@ test('29 matches both the contract and service address and distinguishes filter 
   assert.equal(choose(upcoming, '배송 예정인데 아직 안 왔어요').screen.id, 'filterUpcoming');
   const thirdParty = begin(29);
   choose(thirdParty, '다른 분의 택배를 받았어요');
-  assert.equal(choose(thirdParty, '회수 요청 확인', { 주소: '서울 구로구 신도림동', '휴대폰 번호': '010-0000-1234' }).screen.id, 'filterRecoveryUnconfirmed');
+  assert.equal(choose(thirdParty, '배송 확인', { 주소: '서울 구로구 신도림동', '휴대폰 번호': '010-0000-1234' }).screen.id, 'filterRecoveryUnconfirmed');
 });
 
 test('30 distinguishes care requests and 36 shows the matched return rather than a fulfilled request', () => {

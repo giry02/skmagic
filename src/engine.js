@@ -794,7 +794,8 @@
         Object.assign(this.context, { billingVerified: true, product: previous.product, verifiedMonthReceipt: receipt });
         entry = 's4';
       }
-      if (!echo && previousNo === 44 && this.screen?.id === 'E8' && scenario.no === 34 && previous.installationAppointment) {
+      if (!echo && previousNo === 44 && scenario.no === 34 && previous.installationAppointment
+        && ['s7', 'valveBooked', 'installationNotice', 'E8'].includes(this.screen?.id)) {
         this.context.installationAppointment = previous.installationAppointment;
         entry = 'visitCallbackNote';
       }
@@ -3838,6 +3839,10 @@
 
     delivery(label) {
       const no = this.scenario.no;
+      if (no === 48 && this.screen.id === 'receiptTransactionFound') {
+        this.context.approvedCashReceipt = this.screen.items;
+        this.context.receiptRecipient = undefined;
+      }
       const delivery = this.screen.delivery;
       const target = delivery?.target
         ?? { 19: 's7', 20: 's6', 21: 's6', 22: 's6', 23: 's7', 24: 's5', 37: 's8', 41: 's4', 48: 's6' }[no];

@@ -376,6 +376,10 @@
     return inputProgress?.fields.find((field) => !Object.hasOwn(inputProgress.values, field.id));
   }
 
+  function fieldCaption(field) {
+    return field.label === "연락요청번호" ? "방문 연락처" : field.label;
+  }
+
   function privateField(field) {
     return field && (field.type === "password" || field.type === "email" || field.type === "tel"
       || /이름|성함|성명|휴대폰|연락처|전화번호|팩스|FAX|이메일|주소|배송지|카드번호|계좌번호|생년월일|인증번호|유효기간|사업자등록번호/.test(field.label)
@@ -384,7 +388,7 @@
 
   function inputEcho(field, value) {
     if (!value) return field.skipLabel ?? "건너뛰기";
-    return privateField(field) || identifyingInput(field, value) ? field.label + " 입력" : value;
+    return privateField(field) || identifyingInput(field, value) ? fieldCaption(field) + " 입력" : value;
   }
 
   function identifyingInput(field, value) {
@@ -417,10 +421,43 @@
   function promptForField(error) {
     const field = pendingField();
     if (!field) return;
-    const label = field.label;
+    if (error) {
+      addInputMessage("bot", error);
+      return;
+    }
+    const label = fieldCaption(field);
     const particle = /[가-힣]$/.test(label) && (label.charCodeAt(label.length - 1) - 44032) % 28 !== 0 ? "을" : "를";
-    const prompt = label + particle + " 입력해 주세요.";
-    addInputMessage("bot", error ? `${error} ${prompt}` : prompt);
+    const instruction = field.options?.length ? "선택해 주세요." : "입력해 주세요.";
+    const optional = field.required ? "" : " 없으면 건너뛸 수 있어요.";
+    addInputMessage("bot", `${label}${particle} ${instruction}${optional}`);
+  }
+
+  const fieldPromptAliases = {
+    "이름": ["성함"],
+    "계약 또는 제품명": ["계약번호", "제품명"],
+    "제품명 또는 모델명": ["제품명", "모델명"],
+    "전달 요청 사항": ["전달할 내용"],
+    "요청 사항": ["알아야 할 사항", "알려야 할 내용"],
+    "요청 내용": ["확인할 내용", "전달할 내용"],
+  };
+
+  function alreadyAsksForField(message, field, multiple) {
+    if (message?.role !== "bot" || !message.text) return false;
+    const labels = [fieldCaption(field), ...(fieldPromptAliases[field.label] ?? [])];
+    if (field.type === "tel") labels.push("휴대폰 번호", "전화번호", "연락처", "연락받으실 번호");
+    if (field.label.endsWith("제조번호")) labels.push("제조번호");
+    const choices = /(?:선택해|골라)주/u;
+    const request = /(?:입력해|알려|선택해|골라|말씀해)주/u;
+    const directRequest = /^(?:을|를|은|는|부터)?(?:먼저)?(?:입력해|알려|선택해|골라|말씀해)주/u;
+    return message.text.split(/[.!?。！？\n]+/u).some((sentence) => {
+      const compact = sentence.replace(/\s+/g, "");
+      if (!request.test(compact)) return false;
+      if (!multiple && field.options?.length && choices.test(compact)) return true;
+      return labels.some((label) => {
+        const following = compact.split(label.replace(/\s+/g, "")).slice(1);
+        return multiple ? following.some((suffix) => directRequest.test(suffix)) : following.length > 0;
+      });
+    });
   }
 
   function syncInputProgress(flow) {
@@ -437,10 +474,7 @@
     inputProgress = { screen: flow.screen, fields, values: Object.create(null) };
     input.value = "";
     secureInput.value = "";
-    const lastMessage = flow.messages.at(-1);
-    const alreadyAsked = fields.length === 1 && lastMessage?.role === "bot"
-      && lastMessage.text?.includes(fields[0].label) && /입력해|알려\s*주/.test(lastMessage.text);
-    if (!alreadyAsked) promptForField();
+    if (!alreadyAsksForField(flow.messages.at(-1), fields[0], fields.length > 1)) promptForField();
   }
 
   function composerEntry() {
@@ -537,6 +571,7 @@
       skip.addEventListener("click", () => captureInput(""));
       tools.append(skip);
     }
+    if (field && Object.keys(inputProgress.values).length) tools.append(inputRestartButton());
     if (field?.options?.length) {
       const options = element("div", "input-choice-grid");
       options.setAttribute("role", "group");
@@ -553,16 +588,7 @@
     return section;
   }
 
-  function renderInputReview(title) {
-    const review = element("div", title ? "input-review input-review-card" : "input-review");
-    review.dataset.inputReview = "";
-    if (title) review.append(element("h3", "", title));
-    const fields = element("dl", "input-review-fields");
-    for (const field of inputProgress.fields) {
-      const row = element("div", "input-review-row");
-      row.append(element("dt", "", field.label), element("dd", "", reviewedInput(field, inputProgress.values[field.id])));
-      fields.append(row);
-    }
+  function inputRestartButton() {
     const restart = button("다시 입력");
     restart.addEventListener("click", () => {
       inputProgress.values = Object.create(null);
@@ -571,7 +597,20 @@
       promptForField();
       update({ focus: true });
     });
-    review.append(fields, restart);
+    return restart;
+  }
+
+  function renderInputReview(title) {
+    const review = element("div", title ? "input-review input-review-card" : "input-review");
+    review.dataset.inputReview = "";
+    if (title) review.append(element("h3", "", title));
+    const fields = element("dl", "input-review-fields");
+    for (const field of inputProgress.fields) {
+      const row = element("div", "input-review-row");
+      row.append(element("dt", "", fieldCaption(field)), element("dd", "", reviewedInput(field, inputProgress.values[field.id])));
+      fields.append(row);
+    }
+    review.append(fields, inputRestartButton());
     return review;
   }
 
@@ -696,8 +735,6 @@
       stats.append(element("span", "", `입력 가능 횟수 ${attemptsRemaining}회`));
       card.append(stats);
     }
-    const error = flow.fields.find((field) => field.error)?.error;
-    if (error) card.append(element("p", "sms-applicant-error", error));
     const tools = renderInputTools(flow);
     if (tools.childElementCount) card.append(tools);
     if (inputReviewReady(flow)) card.append(renderInputReview());
@@ -1333,11 +1370,11 @@
     secureInput.inputMode = field?.inputMode || "";
     input.inputMode = privateEntry ? "" : field?.inputMode || "";
     inputLabel.htmlFor = editor.id;
-    inputLabel.textContent = field ? field.label + " 입력" : "질문 입력";
+    inputLabel.textContent = field ? fieldCaption(field) + " 입력" : "질문 입력";
     input.maxLength = field ? 250 : 1500;
     const hint = field?.placeholder;
     editor.placeholder = field
-      ? field.type === "date" ? "YYYY-MM-DD" : hint && !/예[:시]|example\.com|0000-0000/.test(hint) ? hint : field.label + " 입력"
+      ? field.type === "date" ? "YYYY-MM-DD" : hint && !/예[:시]|example\.com|0000-0000/.test(hint) ? hint : fieldCaption(field) + " 입력"
       : ready ? "입력 내용을 확인해 주세요."
         : empty ? "궁금한 내용을 입력해 주세요." : (flow?.screen?.placeholder || "이어서 질문해 보세요");
     if (privateEntry && secureInputHint.textContent !== editor.placeholder) {

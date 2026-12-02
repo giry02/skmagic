@@ -1078,8 +1078,8 @@ a.choice-card { color: inherit; text-decoration: none; }
 .sms-applicant-destination { justify-content: space-between; }
 .sms-applicant-stats { justify-content: space-between; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .sms-applicant-time strong { color: var(--ink); }
-.sms-applicant-time.is-expired strong, .sms-applicant-error { color: var(--danger); }
-.sms-applicant-error, .sms-applicant-card .input-tools { margin: 0; }
+.sms-applicant-time.is-expired strong { color: var(--danger); }
+.sms-applicant-card .input-tools { margin: 0; }
 .action:disabled { border-color: var(--line); background: var(--soft); color: var(--muted); cursor: default; }
 
 .chat-status {

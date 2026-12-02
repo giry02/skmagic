@@ -104,14 +104,17 @@
         payerContactAuth: auth('계약에 등록된 납부자 권한을 확인해 주세요.', 'payerContactVerified', 'payerContactReview'),
         payerContactVerified: resolved('payerContactReview'),
         payerContactReview: handoff('문의하신 계약의 등록 납부자와 관계를 확인하기 어려워요. 상담사에게 확인해 주세요.'),
-        s3: lookup('연락을 받으신 휴대폰 번호와 안내 내용을 입력해 주세요. 안내에 인증번호가 있다면 그 번호는 빼고 적어 주세요.', ['phone', 'description'], 'contactLookup'),
+        s3: lookup('잘못 전달된 연락을 확인할게요. 받으신 안내의 인증번호는 적지 말아 주세요.', ['phone', 'description'], 'contactLookup'),
         contactLookup: resolved('s6', [matchIdentity('s4', {
           '휴대폰 번호': '^0100000(?:1234|0002)$', '요청 내용': '(?:배송|설치|방문|점검|접수|일정|납부|지로|구독|계약|해약|필터|알림|문자)'
         })]),
         s4: { actions: [['관계가 있어요', 'contactRelationDone'], ['관계가 없어요', 'alternateNumber']] },
         contactRelationDone: result('관련 고객과의 관계를 확인했어요.', close),
-        alternateNumber: resolved('s7', [phoneCase('replaceNumber', '0002')]),
-        s7: { message: '잘못 전달된 연락의 수신 번호에 대한 미사용 처리 요청을 확인했어요.', items: [], actions: close },
+        alternateNumber: resolved('contactNumberReview', [phoneCase('replaceNumber', '0002')]),
+        contactNumberReview: choice('대체할 연락처를 확인하지 못했어요. 잘못 전달된 안내의 수신 번호를 사용하지 않도록 요청할까요?', [
+          ['수신 번호 미사용 요청', 's7'], ...close
+        ]),
+        s7: { message: '수신 번호 미사용 요청 내용을 확인했어요. 실제 번호 처리는 운영 환경에서 진행돼요.', items: [], actions: close },
         replaceNumber: handoff('대체 연락처 변경은 관련 고객에게 연락해 확인한 뒤 처리해요. 다음 절차를 담당 상담사가 안내할 수 있어요.')
       }
     },
@@ -534,17 +537,20 @@
         s2: { addActions: [['배송 정보 다시 확인', 'filterIssue']] },
         s3: { actions: [['택배사 확인', '$carrier'], ['이미 택배사에 문의했어요', 'filterUndeliveredReview']] },
         s4: { message: '파손됐거나 잘못 배송된 필터의 회수와 재발송을 확인할게요. 다시 받으실 주소를 선택해 주세요.',
-          actions: [['기존 주소로 재발송', 'filterRecoveryReview'], ['배송지 변경', 'filterChangedAddress']] },
+          actions: [['기존 주소 사용', 'filterRecoveryReview'], ['배송지 변경', 'filterChangedAddress']] },
         s5: { message: '필터 재발송 요청 내용을 확인했어요.', items: [{ title: '받으실 주소', detail: '[필터 배송 주소]' }], actions: [['다른 문의', '$menu']] },
-        s6: lookup('다른 분의 필터 택배가 도착한 주소와 회수 연락을 받을 번호를 입력해 주세요.', ['address', 'phone'], 'thirdPartyFilterLookup', '회수 요청 확인'),
-        s7: { message: '잘못 받아보신 필터의 회수 요청 내용을 확인했어요. 회수 담당자에게 문의할 수 있어요.', actions: [['회수 담당자 상담', '$handoff'], ['여기서 마치기', '$finish']] },
+        s6: lookup('잘못 배송된 필터를 확인할게요. 회수 담당자가 연락할 번호도 알려 주세요.', ['address', 'phone'], 'thirdPartyFilterLookup', '배송 확인'),
+        s7: { message: '필터 회수 요청 내용을 확인했어요. 실제 회수는 담당자가 확인해요.', actions: [['회수 담당자 상담', '$handoff'], ['여기서 마치기', '$finish']] },
         s8: {
           message: '입력하신 신청자 정보와 일치하는 고객을 찾지 못했어요. 성함과 휴대폰 번호를 다시 확인해 주세요.',
           actions: [['다시 확인하기', '$retrySmsApplicant'], ['상담사 연결', '$handoff'], ...deferred],
           retryApplicant: 'filterIdentity'
         },
         thirdPartyFilterLookup: resolved('filterRecoveryUnconfirmed', [
-          phoneCase('filterRecoveryUnconfirmed', '0000'), { target: 's7', fields: ['주소'], match: addressMatch }
+          phoneCase('filterRecoveryUnconfirmed', '0000'), { target: 'thirdPartyFilterReview', fields: ['주소'], match: addressMatch }
+        ]),
+        thirdPartyFilterReview: choice('이 주소로 배달된 필터를 확인했어요. 입력하신 번호를 회수 연락처로 사용해 회수를 요청할까요?', [
+          ['회수 요청', 's7'], ['주소·연락처 다시 입력', 's6'], ['여기서 마치기', '$finish']
         ]),
         filterRecoveryUnconfirmed: handoff('해당 주소의 필터 발송 건을 바로 확인하기 어려워요. 상담사가 회수 가능 여부를 확인해 드려요.'),
         filterIdentity: { ...auth('필터는 계약자 또는 제품 사용자에게 안내할 수 있어요. 고객 정보를 확인해 주세요.', 'filterOwner', 's8'),
@@ -586,7 +592,7 @@
         filterOldAddress: choice('이전 주소로 배송된 필터는 회수와 재발송을 확인해야 해요. 등록 배송지도 변경할까요?', [
           ['배송지 변경', 'filterChangedAddress'], ['등록 배송지 유지', 'filterRecoveryReview'], ['뒤로', 'filterIssue']
         ]),
-        filterChangedAddress: form('필터를 다시 받을 주소를 입력해 주세요.', ['address'], 'filterRecoveryReview', '새 배송지 확인'),
+        filterChangedAddress: lookup('필터를 다시 받을 주소를 입력해 주세요.', ['address'], 'filterRecoveryReview', '새 배송지 확인'),
         filterRecoveryReview: choice('기존 필터는 회수가 필요해요. 확인하신 주소로 재발송을 요청하시겠어요?', [
           ['회수·재발송 요청', 's5'], ['담당자에게 확인', '$handoff'], ['여기서 마치기', '$finish']
         ]),
@@ -720,10 +726,10 @@
         subscriptionSignupReview: handoff('입력하신 조건으로 가입 상담을 이어갈 수 있어요. 실제 접수와 계약 신청은 판매처나 상담사가 확인해요.', [
           ['상담사 연결', '$handoff'], ['여기서 마치기', '$finish']
         ]),
-        subscriptionCallbackDate: form('다시 통화하고 싶은 날짜를 선택해 주세요.', [field('희망 재통화일', '날짜 선택', '2026-12-08', 'date')],
+        subscriptionCallbackDate: lookup('희망 재통화일을 입력해 주세요.', [field('희망 재통화일', '날짜 선택', '2026-12-08', 'date')],
           'subscriptionCallbackReview', '재통화 요청 확인'),
-        subscriptionCallbackReview: handoff('희망하신 재통화일을 확인했어요. 실제 연락 날짜는 상담사가 확인해요.', [
-          ['상담사 연결', '$handoff'], ['여기서 마치기', '$finish']
+        subscriptionCallbackReview: handoff('이 날짜에 재통화를 요청할까요? 실제 연락 날짜는 상담사가 확인해요.', [
+          ['재통화 상담 요청', '$handoff'], ['여기서 마치기', '$finish']
         ]),
         subscriptionReview: { ...choice('이미 신청한 가입 상품은 신청자 본인 확인이 필요해요.', [['PASS 본인인증', 'subscriptionReviewLookup']]), auth: { failure: 'E6' } },
         subscriptionReviewLookup: lookup('가입 신청번호나 신청하신 제품명을 입력해 주세요.', [
@@ -977,7 +983,7 @@
         ]),
         s5: { actions: [['회수일 변경', 'returnDateCheck'], ['방문 담당자에게 전달', 'returnNote'], ['일정만 확인', '$finish']] },
         s6: { ...choice('예약 여유가 있는 날짜 중에서 희망 회수일을 선택해 주세요.', [
-          ['회수 가능일 선택', '$date'], ['이 날짜로 요청', 's7'], ['방문 담당자에게 전달', 'returnNote'], ['뒤로', 's5']
+          ['회수 가능일 선택', '$date'], ['이 날짜로 요청', 's7'], ['뒤로', 's5']
         ], []), fields: [] },
         s7: { message: '희망 회수일을 확인했어요. 설치 담당자에게 추가로 전달할 내용이 있나요?',
           items: [{ title: '희망 회수일', detail: '[선택한 날짜]' }],

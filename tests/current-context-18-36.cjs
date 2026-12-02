@@ -147,7 +147,9 @@ test("pickup fields distinguish the current request date from the user's propose
   assert.ok(row(scheduling, "현재 회수 요청일"));
   const proposed = scheduling.actions.find(({ label }) => /월 \d+일\([월화수목금토일]\) 선택$/u.test(label));
   assert.ok(proposed);
+  assert.ok(!scheduling.actions.some(({ label }) => label === "방문 담당자에게 전달"));
   const selection = choose(chat, proposed.label);
+  choose(chat, "이 날짜로 요청");
   const note = choose(chat, "방문 담당자에게 전달");
   assert.equal(row(note, "현재 회수 요청일"), row(record, "회수 요청일"));
   assert.equal(row(note, "선택한 희망 회수일"), selection.selectedDate);

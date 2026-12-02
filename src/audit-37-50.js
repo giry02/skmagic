@@ -542,7 +542,7 @@
         installationCustomerCheck: resolved("installationEquipmentCheck", [{ target: "installationMultipleCustomers",
           fields: ["휴대폰 번호"], match: "^01000000009$" }]),
         installationMultipleCustomers: choice("이 번호로는 대상 계약을 하나로 특정하기 어려워요. 계약 주소도 바꾸거나 보유 제품을 접수하려면 본인 확인 후 대상 제품을 찾아주세요.", [
-          ["등록 고객 확인", "installationCustomerAuth"], ["설치 환경만 확인", "installationEquipmentCheck"], ["연락처 다시 입력", "s6"]
+          ["등록 고객 확인", "installationCustomerAuth"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["연락처 다시 입력", "s6"]
         ]),
         installationCustomerAuth: {
           ...choice("서비스받으실 분의 등록 휴대폰을 확인할게요.", [["휴대폰 확인", "$auditSms"]]),
@@ -559,12 +559,12 @@
         ]),
         installationCustomerMismatch: {
           ...handoff("인증한 성함과 휴대폰 번호로 등록된 고객을 확인하지 못했어요. 서비스받으실 분의 등록 정보를 다시 확인해 주세요.", [
-            ["등록 정보 다시 확인", "$retrySmsApplicant"], ["설치 환경만 확인", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+            ["등록 정보 다시 확인", "$retrySmsApplicant"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
           ]),
           retryApplicant: "installationCustomerAuth"
         },
         installationAddressMismatch: handoff("입력하신 주소와 일치하는 등록 제품을 찾지 못했어요. 제품을 사용하시던 주소를 다시 확인해 주세요.", [
-          ["등록 주소 다시 입력", "installationRegisteredAddress"], ["설치 환경만 확인", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+          ["등록 주소 다시 입력", "installationRegisteredAddress"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
         ]),
         installationWaterCustomer: result("주소와 일치하는 보유 제품을 찾았어요. 재설치할 제품을 선택해 주세요.", [
           detail("등록 고객", "김○○"), detail("사용 주소", "서울 영등포구 문래동"), detail("연락처", "010-••••-0009"),
@@ -585,17 +585,19 @@
           items: [detail("접수번호", "ES-261125-044"), detail("방문 희망일", "[선택한 날짜]"), detail("방문 연락처", "[마스킹된 번호]"),
             detail("재설치 비용", "모델과 구독·멤버십·일시불 유형 확인 후 안내"),
             detail("접수 내용", "재설치 및 현장 설치 가능 여부 확인")],
-          actions: [["계속하기", "s8"], ["접수 안내 알림톡 받기", "installationNotice"], ["제품별 비용 확인", "@35"]]
+          actions: [["사전 연락 요청", "@34"], ["접수 안내 알림톡 받기", "installationNotice"],
+            ["제품별 비용 확인", "@35"], ["추가 요청 없음", "$finish"]]
         },
         valveBooked: result("재설치 요청에 조리수 밸브 설치도 포함했어요. 방문 시 설치 환경을 확인해요.", [
           detail("접수번호", "ES-261125-044"), detail("요청 범위", "재설치 · 조리수 밸브"),
           detail("방문 희망일", "[선택한 날짜]"), detail("방문 연락처", "[마스킹된 번호]"),
           detail("재설치 비용", "모델·계약 유형별 비용과 조리수 밸브 비용 확인 필요")
-        ], [["계속하기", "s8"], ["접수 안내 알림톡 받기", "installationNotice"], ["제품별 비용 확인", "@35"]]),
+        ], [["사전 연락 요청", "@34"], ["접수 안내 알림톡 받기", "installationNotice"],
+          ["제품별 비용 확인", "@35"], ["추가 요청 없음", "$finish"]]),
         installationNotice: result("방문 접수 안내를 받을 연락처를 확인했어요.", [
           detail("접수번호", "ES-261125-044"), detail("받는 방법", "알림톡"), detail("받는 번호", "[마스킹된 번호]"),
           detail("처리 상태", "발송 요청 내용 확인")
-        ], [["계속하기", "s8"], ["다른 문의", "$menu"]]),
+        ], [["사전 연락 요청", "@34"], ["다른 문의", "$menu"], ["추가 요청 없음", "$finish"]]),
         s8: { actions: [["사전 연락 요청", "E8"], ["추가 요청 없음", "$finish"]] },
         E8: {
           message: "접수하신 재설치 방문에 대해 담당 매니저에게 연락 요청을 전달할 수 있어요.",
@@ -641,16 +643,14 @@
           ["12회차부터 적용", "s4"], ["13회차부터 적용", "s4"], ["이전으로", "s4"]
         ]),
         s5: { items: [detail("적용 회차 범위", "[선납 적용 회차]"), detail("수납 예정금액", "[선납 금액]")],
-          actions: [["세금계산서 발행", "taxPrepaid"], ["발행하지 않기", "ordinaryPrepaid"]] },
-        taxPrepaid: choice("세금계산서 발행을 선택했어요. 선납 결제수단을 확인하거나 견적서를 받을 수 있어요.", [
-          ["선납 결제수단 확인", "prepaidPaymentMethods"], ["견적서 먼저 받기", "quoteDelivery"]
-        ]),
-        ordinaryPrepaid: choice("세금계산서를 발행하지 않기로 했어요. 선납 결제수단을 확인하거나 견적서를 받을 수 있어요.", [
-          ["선납 결제수단 확인", "prepaidPaymentMethods"], ["견적서 먼저 받기", "quoteDelivery"]
-        ]),
-        prepaidPaymentMethods: choice("선납에 사용할 결제수단을 선택해 주세요.", [
-          ["카드", "prepaidCard"], ["실시간 계좌이체", "prepaidTransfer"], ["가상계좌", "prepaidVirtual"]
-        ]),
+          actions: [["세금계산서 발행", "prepaidPaymentMethods"], ["발행하지 않기", "prepaidPaymentMethods"]] },
+        prepaidPaymentMethods: {
+          ...choice("선납에 사용할 결제수단을 선택해 주세요. 견적서를 먼저 받을 수도 있어요.", [
+            ["카드", "prepaidCard"], ["실시간 계좌이체", "prepaidTransfer"], ["가상계좌", "prepaidVirtual"],
+            ["견적서 먼저 받기", "quoteDelivery"]
+          ]),
+          items: [detail("세금계산서", "[선납 계산서]")]
+        },
         prepaidCard: {
           ...choice("어떤 카드로 선납하시겠어요?", [
             ["등록 카드로 납부", "prepaidCardConfirm"], ["다른 카드로 납부", "prepaidNewCard"], ["뒤로", "prepaidPaymentMethods"]
@@ -1007,8 +1007,11 @@
           ["조회 정보 다시 입력", "receiptTransactionLookup"], ["승인 내역 선택으로 돌아가기", "s5"]
         ]), kind: "exception" },
         receiptTransactionFound: {
-          ...choice("입력하신 정보에 해당하는 승인 거래를 찾았어요.", [["이 현금영수증 받기", "$selectCashReceipt"]]),
-          items: approvedCashReceipt
+          ...choice("입력하신 정보에 맞는 승인 거래를 찾았어요. 어떤 방법으로 받으시겠어요?", [
+            ["알림톡", "$delivery"], ["이메일", "$delivery"], ["팩스", "$delivery"], ["다른 승인 내역 확인", "s5"]
+          ]),
+          items: approvedCashReceipt,
+          delivery: { target: "s6", useRegisteredNumber: false }
         },
         approvedReceiptDelivery: {
           ...choice("선택한 현금영수증을 어떤 방법으로 받으시겠어요?", [
@@ -1049,9 +1052,6 @@
           ["다른 문의", "$menu"], ["여기서 마치기", "$finish"]
         ]),
         s4: {
-          actions: [["SK매직 항목 확인", "consentItems"], ["현재 상태 유지", "$finish"]]
-        },
-        consentItems: {
           ...choice("상태를 확인하거나 바꿀 항목을 선택해 주세요.", [
             ["마케팅 활용", "marketingConsent"], ["영리성 정보 수신", "commercialConsent"], ["현재 상태 유지", "$finish"]
           ]),
@@ -1064,10 +1064,10 @@
         commercialConsent: choice("SK매직의 영리성 정보 수신 동의를 어떻게 할까요?", [
           ["동의하기", "commercialAccepted"], ["동의 철회", "commercialWithdrawn"], ["현재 상태 유지", "$finish"]
         ]),
-        marketingAccepted: result("SK매직의 마케팅 활용 상태를 확인했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "동의")], [["동의 상태 다시 보기", "consentItems"], ["상담 종료", "$finish"]]),
-        marketingWithdrawn: result("SK매직의 마케팅 활용 동의를 철회했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "미동의")], [["동의 상태 다시 보기", "consentItems"], ["상담 종료", "$finish"]]),
-        commercialAccepted: result("SK매직의 영리성 정보 수신 상태를 확인했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "동의")], [["동의 상태 다시 보기", "consentItems"], ["상담 종료", "$finish"]]),
-        commercialWithdrawn: result("SK매직의 영리성 정보 수신 동의를 철회했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "미동의")], [["동의 상태 다시 보기", "consentItems"], ["상담 종료", "$finish"]])
+        marketingAccepted: result("SK매직의 마케팅 활용 상태를 확인했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        marketingWithdrawn: result("SK매직의 마케팅 활용 동의를 철회했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        commercialAccepted: result("SK매직의 영리성 정보 수신 상태를 확인했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        commercialWithdrawn: result("SK매직의 영리성 정보 수신 동의를 철회했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]])
       }
     },
     50: {

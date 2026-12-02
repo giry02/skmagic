@@ -321,12 +321,12 @@ test("44 checks a move-related site visit from the next business day and carries
   assert.equal(value(appointment, "재설치할 제품"), "식기세척기");
   assert.equal(value(appointment, "방문 주소"), "서울 영등포구 •••");
   assert.doesNotMatch(JSON.stringify(appointment.messages), /101호/);
-  go(chat, "계속하기");
-  go(chat, "사전 연락 요청");
   const callback = go(chat, "사전 연락 요청");
   assert.equal(callback.scenario.no, 34);
   assert.equal(callback.screen.id, "visitCallbackNote");
   assert.equal(value(callback, "대상 접수"), "ES-261125-044");
+  assert.equal(value(callback, "방문 희망일"), "11월 30일(월)");
+  assert.ok(callback.fields.some(({ label }) => label === "요청 사항"));
 });
 
 test("44 carries the checked model into 09 without skipping phone verification", () => {
@@ -362,7 +362,7 @@ test("44 separates uncertain standalone cost, contact reuse and masked notice", 
   go(chat, "계속하기");
   go(chat, "재설치 방문 접수");
   assert.equal(go(chat, "재설치 방문 요청", { "휴대폰 번호": "010-0000-0009" }).screen.id, "installationMultipleCustomers");
-  const valve = go(chat, "설치 환경만 확인");
+  const valve = go(chat, "설치 환경 확인 방문 요청");
   assert.equal(value(valve, "재설치할 제품"), "직수 정수기");
   assert.equal(value(valve, "방문 연락처"), "010-••••-0009");
   const booked = go(chat, "조리수 밸브 필요 없음");
@@ -371,6 +371,10 @@ test("44 separates uncertain standalone cost, contact reuse and masked notice", 
   const notice = go(chat, "접수 안내 알림톡 받기");
   assert.equal(value(notice, "받는 방법"), "알림톡");
   assert.equal(value(notice, "받는 번호"), "010-••••-0009");
+  const callback = go(chat, "사전 연락 요청");
+  assert.equal(callback.scenario.no, 34);
+  assert.equal(callback.screen.id, "visitCallbackNote");
+  assert.equal(value(callback, "대상 접수"), "ES-261125-044");
 });
 
 test("44 shows separate sink-top guidance and the sourced hose configurations without invented dimensions", () => {
@@ -461,7 +465,6 @@ test("45 regular contracts can issue an unpaid virtual account without a receipt
   assert.equal(value(go(chat, "13회차부터 적용"), "적용 회차 범위"), "13~24회차");
   go(chat, "선납 진행");
   go(chat, "발행하지 않기");
-  go(chat, "선납 결제수단 확인");
   go(chat, "가상계좌");
   const issued = go(chat, "가상계좌 발급");
   assert.equal(value(issued, "입금 금액"), "344,448원");
@@ -487,12 +490,28 @@ test("45 tax invoice lookup checks contract and issue date before resend", () =>
   }
 });
 
+test("45 shows the same payment and quote choices immediately after either invoice preference", () => {
+  for (const [preference, status] of [["세금계산서 발행", "발행 요청"], ["발행하지 않기", "발행 안 함"]]) {
+    const chat = begin(45);
+    go(chat, "선납 금액·할인 확인");
+    go(chat, "대상 계약 확인", { "계약 또는 제품명": "직수 정수기" });
+    approve(chat);
+    for (const label of ["1년 금액 확인", "계속하기", "선납 진행"]) go(chat, label);
+    const methods = go(chat, preference);
+    assert.equal(methods.screen.id, "prepaidPaymentMethods");
+    assert.equal(value(methods, "세금계산서"), status);
+    assert.deepEqual(Array.from(methods.actions, ({ label }) => label), ["카드", "실시간 계좌이체", "가상계좌", "견적서 먼저 받기"]);
+    assert.equal(go(chat, "견적서 먼저 받기").inputSubmitActionId, null);
+    assert.equal(chat.context.prepaidPaymentDate, undefined);
+  }
+});
+
 test("45 retains the settled tender, selected term, and known payment date on its result and receipt", () => {
   for (const method of ["카드", "실시간 계좌이체"]) {
     const chat = begin(45, "2026-11-26T09:00:00+09:00");
     for (const label of ["선납 금액·할인 확인", "대상 계약 확인"]) go(chat, label);
     approve(chat);
-    for (const label of ["2년 금액 확인", "계속하기", "선납 진행", "발행하지 않기", "선납 결제수단 확인"]) go(chat, label);
+    for (const label of ["2년 금액 확인", "계속하기", "선납 진행", "발행하지 않기"]) go(chat, label);
     go(chat, method);
     let settled;
     if (method === "카드") {
@@ -533,7 +552,7 @@ test("45 separates a declined card PASS or electronic signature from payment suc
     const chat = begin(45, "2026-11-26T09:00:00+09:00");
     for (const label of ["선납 금액·할인 확인", "대상 계약 확인"]) go(chat, label);
     approve(chat);
-    for (const label of ["1년 금액 확인", "계속하기", "선납 진행", "발행하지 않기", "선납 결제수단 확인"]) go(chat, label);
+    for (const label of ["1년 금액 확인", "계속하기", "선납 진행", "발행하지 않기"]) go(chat, label);
     go(chat, account ? "실시간 계좌이체" : "카드");
     go(chat, account ? "다른 계좌로 이체" : "다른 카드로 납부");
     if (account) go(chat, "계좌 확인", { 은행: "신한은행", 계좌번호: "000000000018" });
@@ -730,8 +749,15 @@ test("48 protects receipt-number and retroactive lookup and checks approval date
   go(verified, "발행일·인증값으로 찾기");
   assert.equal(go(verified, "발행 내역 조회", { "발행번호 끝 4자리": "9999" }).screen.id, "receiptTransactionNotFound");
   go(verified, "조회 정보 다시 입력");
-  assert.equal(value(go(verified, "발행 내역 조회"), "거래 상태"), "승인");
-  assert.equal(go(verified, "이 현금영수증 받기").screen.id, "approvedReceiptDelivery");
+  const matched = go(verified, "발행 내역 조회");
+  assert.equal(matched.screen.id, "receiptTransactionFound");
+  assert.equal(value(matched, "거래 상태"), "승인");
+  assert.deepEqual(Array.from(matched.actions, ({ label }) => label), ["알림톡", "이메일", "팩스", "다른 승인 내역 확인"]);
+  const input = go(verified, "이메일");
+  assert.equal(input.inputSubmitActionId, null);
+  const sent = go(verified, "발송 요청", { "이메일 주소": "verified@example.com" });
+  assert.equal(value(sent, "승인번호"), "••••1234");
+  assert.equal(value(sent, "수신처"), "v••@example.com");
 });
 
 test("48 confirms the old and new setting and only keeps the applied verified contract change until reset", () => {
@@ -767,8 +793,11 @@ test("49 changes one consent item and retains the other in the same conversation
   go(chat, "휴대폰으로 확인");
   go(chat, "동의하고 계속");
   const { verification } = go(chat, "인증번호 받기");
-  go(chat, "확인", { 인증번호: verification.code });
-  go(chat, "SK매직 항목 확인");
+  const matched = go(chat, "확인", { 인증번호: verification.code });
+  assert.equal(matched.screen.id, "s4");
+  assert.equal(value(matched, "마케팅 활용"), "동의");
+  assert.equal(value(matched, "영리성 정보 수신"), "동의");
+  assert.ok(matched.actions.every(({ label }) => label !== "SK매직 항목 확인"));
   assert.equal(value(go(chat, "마케팅 활용"), "현재 동의 상태"), "동의");
   assert.equal(value(go(chat, "동의 철회"), "회사"), "SK매직");
   const settings = go(chat, "동의 상태 다시 보기");
@@ -778,16 +807,14 @@ test("49 changes one consent item and retains the other in the same conversation
   assert.equal(value(commercial, "변경할 항목"), "영리성 정보 수신");
   assert.equal(value(commercial, "현재 동의 상태"), "동의");
   chat.start(49);
-  go(chat, "휴대폰으로 확인");
-  assert.equal(value(go(chat, "SK매직 항목 확인"), "마케팅 활용"), "미동의");
+  assert.equal(value(go(chat, "휴대폰으로 확인"), "마케팅 활용"), "미동의");
   assert.equal(value(go(chat, "마케팅 활용"), "현재 동의 상태"), "미동의");
   chat.reset();
   chat.start(49);
   go(chat, "휴대폰으로 확인");
   go(chat, "동의하고 계속");
   const second = go(chat, "인증번호 받기");
-  go(chat, "확인", { 인증번호: second.verification.code });
-  assert.equal(value(go(chat, "SK매직 항목 확인"), "마케팅 활용"), "동의");
+  assert.equal(value(go(chat, "확인", { 인증번호: second.verification.code }), "마케팅 활용"), "동의");
 });
 
 test("49 SMS verification does not authorize unrelated customer consent data", () => {
