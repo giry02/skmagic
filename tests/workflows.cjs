@@ -38,7 +38,8 @@ test("chat skips approved intermediate buttons and waits for sending, payments a
   assert.equal(deliveryDay.inputSubmitActionId, deliveryDay.actions.find(({ label }) => label === "이 날짜로 계속").id);
 
   for (const [no, screen, label] of [
-    [14, "S03", "주소 확인"], [17, "S04", "주소 확인"]
+    [14, "S03", "주소 확인"], [17, "S04", "주소 확인"],
+    [44, "installationApplicant", "설치 고객 확인"], [44, "s6", "일정과 연락처 확인"]
   ]) {
     const state = begin(no).showDemoScreen(screen);
     assert.equal(state.inputSubmitActionId, state.actions.find((action) => action.label === label).id);
@@ -50,12 +51,14 @@ test("chat skips approved intermediate buttons and waits for sending, payments a
     begin(17).showDemoScreen("S06"),
     begin(28).showDemoScreen("s2"),
     begin(28).showDemoScreen("s4"),
-    begin(44).showDemoScreen("s6"),
     begin(45).showDemoScreen("prepaidVirtual")
   ]) {
     assert.ok(state.actions.some(({ requiresFields }) => requiresFields));
     assert.equal(state.inputSubmitActionId, null);
   }
+  const visitReview = begin(44).showDemoScreen("installationBookingReview");
+  assert.equal(visitReview.inputSubmitActionId, null);
+  assert.ok(visitReview.actions.some(({ label }) => label === "재설치 방문 요청"));
 });
 
 function requestPhoneCode(chat, phone) {
@@ -1030,7 +1033,7 @@ test("termination documents require a verified contract owner and every selected
     assert.equal(partlyUnknown.screen.id, error);
     cannotSend(partlyUnknown);
     chooseAvailable(invalid, "계약 다시 입력");
-    assert.equal(lookup(invalid, no, "CT-250601-001").screen.id, no === 20 ? "s3" : "s2");
+    assert.equal(lookup(invalid, no, "CT-250601-001").screen.id, no === 20 ? "s3" : "returnBeforeApplication");
   }
 
   const mixed = lookup(authenticated(20), 20, "직수 정수기, SK-261125-021");
@@ -1043,9 +1046,9 @@ test("termination documents require a verified contract owner and every selected
     "해약 유형": "구독 해약", "해약 사유": "이용 종료",
     "희망 회수일": beforeTermination.getState().fields.find(({ label }) => label === "희망 회수일").sample,
   }).screen.id, "terminationInquiryCombinedChannel");
-  assert.equal(lookup(authenticated(21), 21, "직수 정수기, ACL-1000").screen.id, "returnCombinedChannel");
-  assert.equal(lookup(authenticated(21), 21, "직수 정수기, WPU-1000").screen.id, "s2");
-  const unconfirmed = lookup(authenticated(21), 21, "직수 정수기, SK-261125-022");
+  assert.equal(lookup(authenticated(21), 21, "SK-261125-020, SK-261125-021").screen.id, "returnCombinedChannel");
+  assert.equal(lookup(authenticated(21), 21, "SK-261125-020, SK-261125-020").screen.id, "s2");
+  const unconfirmed = lookup(authenticated(21), 21, "SK-261125-020, SK-261125-022");
   assert.equal(unconfirmed.screen.id, "returnMixedStatus");
   cannotSend(unconfirmed);
 });
@@ -1067,7 +1070,8 @@ test("payment grouping requires known contracts and verified authority", () => {
   chooseAvailable(merge, "계약 다시 선택");
   assert.equal(chooseAvailable(merge, "확인", {
     "첫 번째 계약": "직수 정수기", "두 번째 계약": "공기청정기", "대표 계약": "직수 정수기",
-  }).screen.id, "s5");
+  }).screen.id, "s4");
+  chooseAvailable(merge, "동일한 납부정보로 진행");
   const grouped = chooseAvailable(merge, "증빙 정보도 변경");
   assert.equal(grouped.messages.at(-1).items.find(({ title }) => title === "통합 대상 계약")?.detail, "직수 정수기 · 공기청정기");
 
@@ -1088,7 +1092,7 @@ test("payment grouping requires known contracts and verified authority", () => {
 test("subscription consultation retains signup and replacement without corporate estimates", () => {
   const chat = begin(31);
   assert.deepEqual(Array.from(chat.getState().actions, ({ label }) => label), [
-    "신규 가입", "기존 제품 교체", "신청한 가입 상품 재확인", "제품 관리 방법·멤버십", "제휴카드 혜택",
+    "신규 가입", "기존 제품 교체", "관리유형 변경", "신청한 가입 상품 재확인", "제품 관리 방법·멤버십", "제휴카드 혜택",
   ]);
   assert.equal(chat.choose("법인 견적").screen.id, "s1");
   assert.equal(chooseAvailable(chat, "신규 가입").screen.id, "applicationStatus");
@@ -1116,16 +1120,11 @@ test("contract-related membership and callback inquiries reject unmatched record
 });
 
 test("service cost guidance separates subscription and single-purchase warranty conditions", () => {
-  const route = (selection) => {
-    const chat = begin(35);
-    chooseAvailable(chat, "AS 점검");
-    chooseAvailable(chat, "제품 확인", { "제품명 또는 모델명": "직수 정수기" });
-    return { chat, state: chooseAvailable(chat, selection) };
-  };
-  assert.equal(route("구독 이용 중").state.screen.id, "serviceActiveCoverage");
-  assert.equal(route("구독 만료 또는 고객 과실").state.screen.id, "servicePaid");
-  const warranty = route("일시불 구매").chat;
-  assert.equal(chooseAvailable(warranty, "하자보수기간 내 AS").screen.id, "serviceWarranty");
+  const chat = begin(35);
+  chooseAvailable(chat, "AS 점검");
+  const criteria = chooseAvailable(chat, "제품 확인", { "제품명 또는 모델명": "직수 정수기" });
+  assert.ok(criteria.actions.every(({ label }) => !/고객 과실|하자보수기간 내/.test(label)));
+  assert.equal(chooseAvailable(chat, "일시불 제품 보증 기준").screen.id, "serviceWarranty");
 
   const move = begin(35);
   chooseAvailable(move, "이전설치");
@@ -1254,14 +1253,14 @@ test("contract withdrawal distinguishes closed, unpaid, card and account routes"
 });
 
 test("a typed appliance determines whether a cooking-water valve is offered", () => {
-  for (const [product, expected] of [["식기세척기", "s7"], ["직수 정수기", "valveChoice"]]) {
+  for (const [product, expected] of [["식기세척기", "s6"], ["직수 정수기", "valveChoice"]]) {
     const chat = begin(44);
     chat.choose("재설치 방문");
     chat.choose("설치 환경 확인", { "제품명 또는 모델명": product, "설치 장소": "싱크대 옆" });
     chat.choose("계속하기");
     chat.choose("재설치 방문 접수");
-    const state = chat.choose("재설치 방문 요청", {
-      이름: "김매직", 주소: "서울 영등포구 문래동", "희망 날짜": "2026-12-03", "휴대폰 번호": "010-0000-1234",
+    const state = chat.choose("설치 고객 확인", {
+      이름: "김매직", 주소: "서울 영등포구 문래동", "휴대폰 번호": "010-0000-1234",
     });
     assert.equal(state.screen.id, expected, product);
   }

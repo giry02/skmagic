@@ -14349,6 +14349,7 @@ window.SKIX_PARTNER_CARDS = [
   const result = (message, actions = [], items = []) => ({ kind: 'result', message, actions, items, demo: true });
   const exception = (message, actions) => ({ kind: 'exception', message, actions });
   const senderChannels = [['알림톡', '$delivery'], ['이메일', '$delivery'], ['팩스', '$delivery']];
+  const billingDocumentChannels = [['알림톡', '$delivery'], ['이메일', '$delivery'], ['FAX', '$delivery']];
   const dateFrom = field('시작일', 'YYYY-MM-DD', '2026-11-01', 'date');
   const dateTo = field('종료일', 'YYYY-MM-DD', '2026-11-25', 'date');
   const periodForm = (message, target, fields = [dateFrom, dateTo]) => ({
@@ -14385,7 +14386,12 @@ window.SKIX_PARTNER_CARDS = [
   const giroPostalContract = `(?:${waterDocumentContract}|SK-261125-024)`;
   const giroEmailContract = 'SK-261125-124';
   const knownCustomer = (target) => matchIdentity(target, { 이름: userMatch, '휴대폰 번호': ownerPhoneMatch });
-  const filterContracts = '^(?:직수\\s*정수기(?:\\s*계약)?|정수기|WPU-1000|CT-250601-001|SK-261125-029)$';
+  const registeredProductUser = { 이름: '^박가람$', '휴대폰 번호': '^010-?0000-?1802$' };
+  const registeredFamilyPayer = { 이름: '^이하나$', '휴대폰 번호': '^010-?0000-?1804$' };
+  const customerBusinessMatch = (target) => matchIdentity(target, {
+    이름: userMatch, '휴대폰 번호': ownerPhoneMatch, 사업자등록번호: '^000-?00-?00000$'
+  });
+  const filterContracts = '^(?:직수\\s*정수기(?:\\s*계약)?|정수기|WPU-1000|CT-250601-001|SK-261125-029|SK-261125-129)$';
   const careRequest = (message) => ({ ...form(message, ['description'], 'careRequested', '요청 내용 확인'), advanceOnSubmit: true });
   const customerFollowup = (message) => result(message, [
     ['재설치 접수', 's6'], ['재설치가 필요하지 않아요', 'customerCareFollowup'], ['다른 항목 변경', 's1']
@@ -14421,13 +14427,17 @@ window.SKIX_PARTNER_CARDS = [
           ['납부자 본인', 'installedPayerTopics'], ['그 외의 관계', 'installedOtherTopics']
         ]),
         installedOwnerTopics: installedContactTopics('contactTermsAuth', 'contactServiceAuth', 'contactCustomerAuth'),
-        installedUserTopics: installedContactTopics('contactRelationshipDenied', 'contactServiceAuth', 'contactRelationshipDenied'),
+        installedUserTopics: installedContactTopics('contactRelationshipDenied', 'contactUserServiceAuth', 'contactRelationshipDenied'),
         installedPayerTopics: installedContactTopics('contactRelationshipDenied', 'contactRelationshipDenied', 'payerContact'),
         installedOtherTopics: installedContactTopics('contactRelationshipDenied', 'contactRelationshipDenied', 'contactRelationshipDenied'),
         contactTermsAuth: auth('계약기간과 위약금은 계약자 본인 확인 후 안내해 드려요.', 'contactTermsVerified', 'contactRelationshipDenied'),
         contactTermsVerified: resolved('contactRelationshipDenied', [documentOwnerRule('@7')]),
         contactServiceAuth: auth('AS를 신청하실 계약자 또는 제품 사용자 정보를 확인해 주세요.', 'contactServiceVerified', 'contactRelationshipDenied'),
         contactServiceVerified: resolved('contactRelationshipDenied', [documentOwnerRule('@12')]),
+        contactUserServiceAuth: auth('등록된 제품 사용자 정보를 확인해 주세요.', 'contactUserServiceVerified', 'contactRelationshipDenied'),
+        contactUserServiceVerified: resolved('contactRelationshipDenied', [
+          matchIdentity('@12', registeredProductUser), documentOwnerRule('@12')
+        ]),
         contactCustomerAuth: auth('변경할 계약의 권한과 고객 정보를 확인해 주세요.', 'contactCustomerVerified', 'contactRelationshipDenied'),
         contactCustomerVerified: resolved('contactRelationshipDenied', [documentOwnerRule('@28')]),
         contactRelationshipDenied: exception('문의하신 계약 정보가 일치하지 않거나 확인 권한을 확인할 수 없어 안내해 드리기 어려워요.', close),
@@ -14435,7 +14445,10 @@ window.SKIX_PARTNER_CARDS = [
           ['배우자·성년 직계가족인 납부자 본인', 'payerContactAuth'], ['그 외의 관계', 'contactRelationshipDenied']
         ]),
         payerContactAuth: auth('계약에 등록된 납부자 권한을 확인해 주세요.', 'payerContactVerified', 'payerContactReview'),
-        payerContactVerified: resolved('payerContactReview'),
+        payerContactVerified: resolved('payerContactReview', [matchIdentity('payerPaymentChange', registeredFamilyPayer)]),
+        payerPaymentChange: choice('등록된 가족 납부자로 확인했어요. 납부정보만 변경할 수 있고, 변경 단계에서 결제수단 권한을 확인해요.', [
+          ['납부정보 변경 확인', '@3'], ['여기서 마치기', '$finish']
+        ]),
         payerContactReview: handoff('문의하신 계약의 등록 납부자와 관계를 확인하기 어려워요. 상담사에게 확인해 주세요.'),
         s3: lookup('잘못 전달된 연락을 확인할게요. 받으신 안내의 인증번호는 적지 말아 주세요.', ['phone', 'description'], 'contactLookup'),
         contactLookup: resolved('s6', [matchIdentity('s4', {
@@ -14467,7 +14480,7 @@ window.SKIX_PARTNER_CARDS = [
         ]),
         s2: { message: '한 번 받으시겠어요, 정기적으로 받으시겠어요?', actions: [['일회성', 'billPeriod'], ['정기성', 'billMonthly']] },
         s3: { ...subscriptionDelivery, message: '[발송 문서]는 등록된 계약자 번호로 알림톡을 보내거나 이메일로 받으실 수 있어요.' },
-        s4: { actions: senderChannels, delivery: { target: 's7', useRegisteredNumber: false } },
+        s4: { actions: billingDocumentChannels, delivery: { target: 's7', useRegisteredNumber: false } },
         s7: { message: documentRequestMessage, demo: true, items: [{ title: '발송 문서', detail: '[발송 문서]' }, { title: '발송 방법', detail: '[발송 방법]' }, { title: '수신처', detail: '[마스킹된 수신처]' }],
           actions: [['요금 납부로 이동', 'documentPaymentDecision'], ...close] },
         documentPaymentDecision: choice('결제정보를 변경한 뒤 납부하시겠어요?', [
@@ -14494,7 +14507,7 @@ window.SKIX_PARTNER_CARDS = [
         billMonthly: choice('정기 발송일을 선택해 주세요.', [3, 10, 20, 25].map((day) => ['매월 ' + day + '일', 'billMonthlyTax'])),
         billMonthlyTax: choice('정기 발송 문서의 부가세 기준을 선택해 주세요.', [['건별', 'billMonthlyChannel'], ['총액', 'billMonthlyChannel']]),
         billMonthlyChannel: {
-          ...choice('정기 발송 문서를 어떤 방법으로 받으실까요?', senderChannels),
+          ...choice('정기 발송 문서를 어떤 방법으로 받으실까요?', billingDocumentChannels),
           delivery: { target: 'billMonthlySaved', useRegisteredNumber: false }
         },
         billMonthlySaved: result('정기 발송 요청 내용을 확인했어요. 실제 발송은 운영 환경에서 진행돼요.', close, [
@@ -14517,6 +14530,7 @@ window.SKIX_PARTNER_CARDS = [
     20: {
       screens: {
         s1: { actions: [['휴대폰 확인', '$auditSms']], auth: { success: 'terminationOwner', failure: 's5' } },
+        s5: { actions: close },
         terminationOwner: resolved('s5', [matchIdentity('s2', { 이름: userMatch, '휴대폰 번호': ownerPhoneMatch })]),
         s2: { actions: [['계약 선택하기', 'terminationContracts']] },
         s3: { advanceOnSubmit: true, message: '해약 신청 전에는 문의내역서를 받을 수 있어요. 해약 유형과 사유를 고르고 희망 회수일을 입력해 주세요.',
@@ -14533,7 +14547,7 @@ window.SKIX_PARTNER_CARDS = [
           field('조회할 계약', '예: 직수 정수기, 공기청정기', '직수 정수기')
         ], '$lookupTerminationDocuments'),
         terminationContractUnknown: exception('입력하신 계약 가운데 본인 명의로 확인되지 않는 계약이 있어요. 계약번호나 제품명을 확인해 다시 입력해 주세요.', [
-          ['계약 다시 입력', 'terminationContracts'], ['다른 문의', '$menu']
+          ['계약 다시 입력', 'terminationContracts'], ...close
         ]),
         terminationMixedStatus: exception('선택하신 계약은 해약 신청 상태가 달라 같은 내역서로 받을 수 없어요. 같은 상태의 계약을 다시 입력하거나 상담으로 확인해 주세요.', [
           ['계약 다시 선택', 'terminationContracts'], ['상담사 연결', '$handoff']
@@ -14551,12 +14565,16 @@ window.SKIX_PARTNER_CARDS = [
         s1: { actions: [['휴대폰 확인', '$auditSms']], auth: { success: 'terminationConfirmationOwner', failure: 's5' } },
         terminationConfirmationOwner: resolved('s5', [matchIdentity('returnContractLookup', { 이름: userMatch, '휴대폰 번호': ownerPhoneMatch })]),
         s2: documentOutput('해약이 확정되어 확인서를 받을 수 있어요. 어떤 방법으로 보내드릴까요?', 's6', '개별 출력'),
-        s3: { message: '제품 회수는 완료됐어요. 아직 해약 확정이 반영되지 않아, 다음 날 확정 여부를 확인한 뒤 확인서를 발급받을 수 있어요.', actions: [['확정 상태 재확인 상담', '$handoff'], ...close] },
+        s3: { message: '제품 회수는 완료됐어요. 아직 해약 확정이 반영되지 않았어요. 상담사가 다음 날 확정 여부와 확인서 발급을 확인할 수 있도록 연결해 드릴게요.', actions: [['확정 상태 재확인 상담', '$handoff']] },
         s4: { actions: close },
+        s5: { actions: close },
         s6: { message: documentRequestMessage, demo: true, items: [{ title: '발송 문서', detail: '해약확인서' }, { title: '출력 구분', detail: '[출력 구분]' }, { title: '수신처', detail: '[마스킹된 수신처]' }], actions: close },
-        returnContractLookup: lookupContract('해약확인서를 받을 계약번호나 제품명을 입력해 주세요. 여러 계약은 쉼표로 나눠 적어 주세요.', '$lookupTerminationDocuments'),
+        returnBeforeApplication: exception('아직 해약을 신청하지 않으셨어요. 제품을 회수하고 해약이 확정된 뒤 해약확인서를 받을 수 있어요.', close),
+        returnContractLookup: lookup('해약확인서를 받을 계약번호나 제품명을 입력해 주세요. 여러 계약은 쉼표로 나눠 적어 주세요.', [
+          { ...contractField, sample: 'SK-261125-020' }
+        ], '$lookupTerminationDocuments', '계약 확인'),
         returnContractUnknown: exception('입력하신 계약 가운데 본인 명의로 확인되지 않는 계약이 있어요. 계약번호나 제품명을 확인해 다시 입력해 주세요.', [
-          ['계약 다시 입력', 'returnContractLookup'], ['다른 문의', '$menu']
+          ['계약 다시 입력', 'returnContractLookup'], ...close
         ]),
         returnMixedStatus: exception('선택하신 계약의 제품 회수와 해약 상태가 달라요. 해약이 확정된 계약만 다시 선택하면 확인서를 받을 수 있어요.', [
           ['계약 다시 선택', 'returnContractLookup'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
@@ -14570,6 +14588,7 @@ window.SKIX_PARTNER_CARDS = [
         s2: lookup('서비스를 신청하실 때 사용한 휴대폰 번호, 성함, 주소를 입력해 주세요.', ['phone', 'name', 'address'], 'serviceRecordLookup'),
         s3: { message: '조회하실 서비스 종류를 선택해 주세요.', actions: [['일반 AS', 'servicePeriod'], ['재설치', 'servicePeriod'], ['분리', 'servicePeriod'], ['필터 서비스', 'servicePeriod']] },
         s4: { delivery: { target: 's6', useRegisteredNumber: false } },
+        s5: { actions: close },
         s6: { message: documentRequestMessage, demo: true, items: [{ title: '발송 문서', detail: '서비스처리내역확인서' }, { title: '서비스 종류', detail: '[서비스 종류]' },
           { title: '처리기간', detail: '[조회 기간]' }, { title: '발송 방법', detail: '[발송 방법]' }, { title: '수신처', detail: '[마스킹된 수신처]' }], actions: close },
         serviceIdentity: auth(lookupScope + ' 계약을 확인해 주세요.', 'serviceContractOwner', 's5'),
@@ -14581,7 +14600,7 @@ window.SKIX_PARTNER_CARDS = [
           ['직수 정수기', 's3'], ['비데', 's3'], ['공기청정기', 's3']
         ]),
         servicePeriod: periodForm('서비스를 받은 처리기간을 입력해 주세요.', '$lookupServiceDocument'),
-        serviceNoPeriodRecord: exception('해당 제품과 기간에 처리된 서비스 내역을 찾지 못했어요.', [['조회 조건 변경', 'servicePeriod'], ['다른 문의', '$menu']])
+        serviceNoPeriodRecord: exception('해당 제품과 기간에 처리된 서비스 내역을 찾지 못했어요.', [['조회 조건 변경', 'servicePeriod'], ...close])
       }
     },
     23: {
@@ -14590,8 +14609,9 @@ window.SKIX_PARTNER_CARDS = [
         s2: { demo: true },
         s3: { delivery: { target: 's7', useRegisteredNumber: false } },
         s4: { message: '카드매출전표는 담당 상담사가 이지페이에서 확인해요. 상담 요청에 사용할 수신 방법을 선택해 주세요.' },
-        s5: { actions: [['조회 조건 변경', 'receiptPeriod'], ['계약 다시 선택', 'receiptContractLookup']] },
-        s6: { actions: [['계약 다시 선택', 'receiptContractLookup'], ['상담 요청', '$handoff'], ['다른 문의', '$menu']] },
+        s5: { message: '선택하신 계약과 기간에 카드 결제 내역이 조회되지 않아요. 발행 기간이나 대상 계약을 확인해 주세요.',
+          actions: [['조회 조건 변경', 'receiptPeriod'], ['계약 다시 선택', 'receiptContractLookup'], ...close] },
+        s6: { actions: [['계약 다시 선택', 'receiptContractLookup'], ['상담 요청', '$handoff'], ...close] },
         s7: { demo: true, message: '카드영수증 발송 요청 내용을 확인했어요. 실제 발송은 운영 환경에서 진행돼요.', items: [],
           actions: [['서류 종류 다시 선택', 's2'], ['다른 계약 확인', 'receiptContractLookup'], ...close] },
         receiptContractLookup: lookupContract('영수증을 받을 계약번호나 제품명을 입력해 주세요.', 'receiptAuth'),
@@ -14599,21 +14619,11 @@ window.SKIX_PARTNER_CARDS = [
           { target: 'receiptPeriod', fields: [contractField.label], match: cardReceiptContract }
         ]),
         receiptContractUnavailable: exception('입력하신 계약의 카드 결제 내역을 확인하기 어려워요. 결제한 계약번호나 제품명을 다시 확인해 주세요.', [
-          ['계약 다시 선택', 'receiptContractLookup'], ['상담 요청', '$handoff'], ['다른 문의', '$menu']
+          ['계약 다시 선택', 'receiptContractLookup'], ['상담 요청', '$handoff'], ...close
         ]),
         receiptAuth: auth('카드 결제 이력 조회를 위해 휴대폰으로 본인을 확인해 주세요.', 'receiptOwner', 's6'),
         receiptOwner: resolved('s6', [matchIdentity('receiptContractGate', { 이름: userMatch, '휴대폰 번호': ownerPhoneMatch })]),
-        receiptPeriod: lookup('카드로 결제하신 달을 입력해 주세요.', [
-          field('결제 월', 'YYYY-MM', '2026-11')
-        ], 'receiptLookupStatus'),
-        receiptLookupStatus: resolved('s5', [
-          matchIdentity('$receiptPicker', {
-            [contractField.label]: cardReceiptContract,
-            '결제 월': '^(?:2026\\s*[-./년]\\s*)?11\\s*월?$',
-            이름: userMatch,
-            '휴대폰 번호': ownerPhoneMatch
-          })
-        ])
+        receiptPeriod: periodForm('카드영수증을 찾을 발행 기간의 시작일과 종료일을 입력해 주세요.', '$lookupCardReceipt')
       }
     },
     24: {
@@ -14624,8 +14634,9 @@ window.SKIX_PARTNER_CARDS = [
           ['지로 발송 확인', 'giroScopeExcluded'], ['지로 발송 누락 확인', 'giroScopeExcluded']
         ]),
         giroScopeExcluded: exception('개인·개인사업자 계약은 이 지로 고지서 업무의 대상이 아니에요.', close),
-        giroIdentity: auth('가상계좌는 계약자 본인 확인 후 안내해 드릴 수 있어요.', 'giroOwner', 's8'),
-        giroOwner: resolved('s8', [documentOwnerRule('fixedAccountState')]),
+        giroIdentity: auth('가상계좌는 계약자 본인 확인 후 안내해 드릴 수 있어요.', 'giroOwner', 'virtualAccountUnavailable'),
+        giroOwner: resolved('virtualAccountUnavailable', [documentOwnerRule('fixedAccountState')]),
+        virtualAccountUnavailable: exception('계약자 또는 입력하신 계약 정보를 확인하지 못해 가상계좌를 안내하기 어려워요.', close),
         s3: { items: [{ title: '발급 수량', detail: '최근 1건' }, { title: '고지서 수령 방법', detail: '우편' },
           { title: '수령 주소', detail: '서울 영등포구 문래동' }], actions: [['고지서 이미지 다시 받기', 'giroRecipient'], ['다른 문의', '$menu']] },
         s4: { delivery: { target: 's5', useRegisteredNumber: false } },
@@ -14655,7 +14666,7 @@ window.SKIX_PARTNER_CARDS = [
           ['고지서 이미지 다시 받기', 's4'], ['정기 수령지 변경 상담', '$handoff'], ...deferred
         ]), items: [{ title: '등록 수령 방식', detail: '이메일' }, { title: '등록 수령 이메일', detail: 'm••@example.com' }] },
         fixedAccountState: lookupContract('가상계좌를 확인할 계약번호나 제품명을 입력해 주세요.', 'fixedAccountStatus'),
-        fixedAccountStatus: resolved('s8', [documentContractRule('virtualAccountPaymentOptions', `(?:${inquiryDocumentContracts}|SK-261125-058)`)]),
+        fixedAccountStatus: resolved('virtualAccountUnavailable', [documentContractRule('virtualAccountPaymentOptions', `(?:${inquiryDocumentContracts}|SK-261125-058)`)]),
         virtualAccountPaymentOptions: choice('선택하신 계약에서 어떤 방법으로 진행하실까요?', [
           ['결제정보 변경', '@3'], ['가상계좌 발급', 'virtualAccountIssue'], ...close
         ]),
@@ -14729,10 +14740,11 @@ window.SKIX_PARTNER_CARDS = [
     26: {
       screens: {
         s1: { actions: [['휴대폰 확인', '$auditSms']], auth: { success: 'mergeIdentity', failure: 's6' } },
+        s6: { actions: close },
         mergeIdentity: resolved('mergeAuthorityReview', [phoneCase('s6', '0000'), matchIdentity('s2', { '이름': userMatch, '휴대폰 번호': '^01000001234$' })]),
         mergeAuthorityReview: handoff('이 연락처만으로는 통합할 계약의 변경 권한을 확인하기 어려워요. 등록 납부자의 처리 가능 여부는 상담사가 확인해 드려요.'),
         s2: { actions: [['계약 선택하기', 'mergeContracts'], ['3건 이상 통합하기', 'mergeAdditionalContracts']] },
-        s3: { actions: [['계속하기', 'mergePaymentCompatibility'], ['여기서 마치기', '$finish']] },
+        s3: { actions: [['계속하기', '$reviewMergePayment'], ['여기서 마치기', '$finish']] },
         s4: { message: '선택하신 계약의 납부정보가 달라요. 대표 계약의 납부정보로 맞춰 통합할까요?',
           actions: [['동일한 납부정보로 진행', 's5'], ['기존 납부정보 유지', 'mergeReselect'], ['결제정보 변경', 'mergePaymentEditScope']] },
         mergeReselect: choice('통합할 계약을 다시 선택하시겠어요?', [
@@ -14748,48 +14760,36 @@ window.SKIX_PARTNER_CARDS = [
           field('첫 번째 계약', '예: 직수 정수기', '직수 정수기'),
           field('두 번째 계약', '예: 공기청정기', '공기청정기'),
           field('대표 계약', '위 두 계약 중 하나', '직수 정수기')
-          ], 'mergeState'),
+          ], '$lookupPaymentGroup'),
           validate: { oneOf: { field: '대표 계약', sources: ['첫 번째 계약', '두 번째 계약'] } }
         },
-        mergeState: resolved('mergeUnknownContracts', [knownGroupContracts('mergeVerifiedState')]),
-        mergeUnknownContracts: handoff('입력하신 계약 두 건의 통합 대상과 변경 권한을 확인하지 못했어요.', [
-          ['계약 다시 선택', 'mergeContracts'], ['상담사 연결', '$handoff'], ...deferred
+        mergeUnknownContracts: exception('입력하신 계약 중 통합 대상이거나 변경 권한이 있는지 확인되지 않은 계약이 있어요.', [
+          ['계약 다시 선택', '$retryPaymentGroup'], ...close
         ]),
-        mergeVerifiedState: resolved('mergePaymentCompatibility', [
-          contractCase('E7', '261125-028', ['첫 번째 계약', '두 번째 계약']),
-          contractCase('s3', '261125-026', ['첫 번째 계약', '두 번째 계약'])
-        ]),
-        mergePaymentCompatibility: resolved('s5', [
-          contractCase('s4', '261125-027', ['첫 번째 계약', '두 번째 계약']),
-          contractCase('mergeExistingBundle', '261125-029', ['첫 번째 계약', '두 번째 계약'])
+        mergePaymentUnknown: handoff('선택하신 계약들의 납부정보가 같은지 확인하기 어려워요. 상담사가 통합할 수 있는 결제수단을 확인해 드릴 수 있어요.', [
+          ['계약 다시 선택', 's2'], ['상담사 연결', '$handoff'], ...close
         ]),
         mergeExistingBundle: choice('기존 결제 묶음에 속한 계약이 있어요. 새 묶음을 만들면 기존 결제 묶음을 먼저 풀어야 해요.', [
           ['기존 묶음 해제 범위 확인', 'mergeExistingScope'], ['계약 다시 선택', 's2'], ['여기서 마치기', '$finish']
         ]),
         mergeExistingScope: { ...choice('입력하신 계약만 새 묶음에 넣어요. 기존 묶음에 남는 계약의 납부 방식이 불확실하면 상담사에게 확인해 주세요.', [
-          ['기존 묶음을 풀고 통합하기', 's5'], ['기존 묶음 상담', '$handoff'], ['계약 다시 선택', 's2']
+          ['기존 묶음 해제에 동의', '$reviewMergePayment'], ['기존 묶음 상담', '$handoff'], ['계약 다시 선택', 's2']
         ]), items: [{ title: '새 묶음 대상', detail: '[통합 대상 계약]' }, { title: '대표 계약', detail: '[대표 계약]' }] },
         mergeAdditionalContracts: lookup('함께 납부할 계약번호나 제품명을 쉼표로 구분해서 입력한 뒤 대표 계약을 알려 주세요.', [
           field('통합할 계약', '예: 직수 정수기, 공기청정기, 비데', '직수 정수기, 공기청정기, 비데'),
           field('대표 계약', '입력하신 계약 중 한 건', '직수 정수기')
-        ], 'mergeAdditionalReview', '계약 확인'),
-        mergeAdditionalReview: resolved('mergeAdditionalUnconfirmed', [
-          { target: 's5', fields: ['통합할 계약'], match: '^(?=.*직수\\s*정수기)(?=.*공기청정기)(?=.*비데)(?:\\s*(?:직수\\s*정수기|공기청정기|비데)\\s*[,，]){2}\\s*(?:직수\\s*정수기|공기청정기|비데)\\s*$' }
-        ]),
-        mergeAdditionalUnconfirmed: handoff('입력하신 계약의 납부 정보와 묶음 상태를 함께 확인하기 어려워요. 상담사가 통합 가능 범위를 알아봐 드려요.', [
-          ['계약 다시 선택', 's2'], ['상담사 연결', '$handoff'], ...deferred
-        ])
+        ], '$lookupPaymentGroup', '계약 확인')
       }
     },
     27: {
       groupMembers: paymentSplitMembers,
       screens: {
         s1: auth('묶인 결제를 분리하려면 계약자 본인 또는 계약에 등록된 납부자 정보를 확인해 주세요.', 'splitIdentity', 's7'),
+        s7: { actions: close },
         splitIdentity: resolved('splitAuthorityReview', [phoneCase('s7', '0000'), knownCustomer('splitLookup')]),
         splitAuthorityReview: handoff('이 연락처만으로는 계약자나 등록 납부자의 분리 권한을 확인하기 어려워요. 상담사가 계약 정보를 확인해 드려요.'),
         splitLookup: lookupContract('분리할 결제 묶음의 대표 계약번호나 제품명을 입력해 주세요.', 'splitStatus'),
-        s2: { actions: [['모든 계약을 나누기', 'splitAllConfirm'], ['일부 계약만 나누기', 's4']] },
-        s4: { actions: [['분리할 계약 선택', 'splitSelection']] },
+        s2: { actions: [['모든 계약을 나누기', 'splitAllConfirm'], ['일부 계약만 나누기', 'splitSelection']] },
         splitStatus: resolved('s7', [contractCase('s3', '261125-026'), contractCase('E7', '261125-028'),
           documentContractRule('splitNotRepresentative', `(?:${airDocumentContract}|비데(?:\\s*계약)?|BID-1000)`),
           documentContractRule('s2', `(?:${waterDocumentContract}|SK-261125-027)`)
@@ -14816,9 +14816,9 @@ window.SKIX_PARTNER_CARDS = [
         },
         customerLookup: resolved('s3', [knownCustomer('s1')]),
         s1: { message: '현재 등록된 고객정보를 확인하고 변경할 항목을 선택해 주세요.',
-          actions: [['계약자 휴대번호 변경', 's2'], ['계약자 개명', 'renameEvidence'], ['대표자만 변경', 'representativeEvidence'],
+          actions: [['계약자 휴대번호 변경', 's2'], ['계약자 개명', 'renameEvidence'], ['대표자만 변경', 'representativeBusinessRoute'],
           ['계약자 / 사용자 주소변경', 'customerAddressUser'], ['사용자 정보 변경', 'customerUser'],
-          ['계약자 전화번호 변경', 'customerLandline'], ['세금계산서 수신 이메일 변경', 's4'], ['상호변경', 'customerBusinessName']] },
+          ['계약자 전화번호 변경', 'customerLandline'], ['세금계산서 수신 이메일 변경', 's4'], ['상호변경', 'tradeNameBusinessRoute']] },
         s2: customerForm('변경할 계약자 휴대폰 번호를 입력해 주세요. 새 번호의 명의와 통신사는 PASS 인증 단계에서 확인해요.', ['phone'], 's7', 'PASS 본인인증'),
         s3: { actions: [['다시 확인하기', '$retrySmsApplicant'], ['상담사 연결', '$handoff']], retryApplicant: 'customerIdentity' },
         s4: customerForm('새 세금계산서 수신 이메일 주소를 입력해 주세요.', ['email'], 'emailSaved', '수신 이메일 변경'),
@@ -14849,7 +14849,20 @@ window.SKIX_PARTNER_CARDS = [
         ], 'landlineSaved', '전화번호 변경'),
         landlineSaved: result('계약자 일반 전화번호 변경 내용을 확인했어요.', [['다른 항목 변경', 's1'], ['여기서 마치기', '$finish']]),
         renameEvidence: handoff('계약자 개명은 신분증 사본 또는 최근 3개월 내 발급된 개명 전후가 기재된 주민등록초본과 본인 확인이 필요해요. 상담사가 제출 경로를 안내할 수 있어요.'),
-        representativeEvidence: handoff('개인사업자 대표자 변경에는 본인 확인이 필요해요. 상담사가 확인 절차를 안내할 수 있어요.'),
+        representativeBusinessRoute: resolved('representativeBusinessCheck', [customerBusinessMatch('representativeEvidence')]),
+        representativeBusinessCheck: lookup('대표자 변경이 가능한 개인사업자 계약인지 확인할게요. 사업자등록번호를 입력해 주세요.', [
+          field('사업자등록번호', '숫자 10자리', undefined, 'password')
+        ], 'representativeBusinessEligibility', '사업자 확인'),
+        representativeBusinessEligibility: resolved('customerBusinessIneligible', [customerBusinessMatch('representativeEvidence')]),
+        tradeNameBusinessRoute: resolved('tradeNameBusinessCheck', [customerBusinessMatch('customerBusinessName')]),
+        tradeNameBusinessCheck: lookup('상호 변경이 가능한 개인사업자 계약인지 확인할게요. 사업자등록번호를 입력해 주세요.', [
+          field('사업자등록번호', '숫자 10자리', undefined, 'password')
+        ], 'tradeNameBusinessEligibility', '사업자 확인'),
+        tradeNameBusinessEligibility: resolved('customerBusinessIneligible', [customerBusinessMatch('customerBusinessName')]),
+        customerBusinessIneligible: exception('확인한 정보와 일치하는 개인사업자 계약을 찾지 못했어요. 개인 계약은 이 항목을 변경할 수 없어요.', [
+          ['다른 항목 변경', 's1'], ['상담사 연결', '$handoff'], ['여기서 마치기', '$finish']
+        ]),
+        representativeEvidence: handoff('개인사업자 계약을 확인했어요. 대표자 변경에 필요한 본인 확인 절차는 담당 상담사가 안내해요.'),
         customerBusinessName: customerForm('변경한 개인사업자 상호를 입력해 주세요.', [
           field('변경할 상호', '사업자등록증에 표시된 상호', '매직 서비스')
         ], 'customerBusinessNameReview', '상호 변경 요청 확인'),
@@ -14892,7 +14905,7 @@ window.SKIX_PARTNER_CARDS = [
           ['타인 택배 오배송 문의', 's6'], ['여기서 마치기', '$finish']
         ]),
         filterOwner: resolved('s8', [knownCustomer('filterLookup')]),
-        filterLookup: lookup('필터 배송을 확인할 계약번호나 제품명과 제품 사용 주소를 입력해 주세요.', [contractField, 'address'], 'filterLookupStatus', '배송 조회'),
+        filterLookup: lookup('필터 배송을 확인할 계약번호나 제품명과 제품 사용 주소를 입력해 주세요.', [contractField, 'address'], '$lookupFilterContract', '배송 조회'),
         filterLookupStatus: resolved('filterContractNotFound', [matchIdentity('filterIssue', { [contractField.label]: filterContracts, '주소': addressMatch })]),
         filterContractNotFound: exception('입력하신 계약이나 제품 사용 주소로 필터 배송을 확인할 수 없어요. 계약과 주소를 확인해 주세요.', [
           ['계약·주소 다시 입력', 'filterLookup'], ['상담사 연결', '$handoff'], ...deferred
@@ -14910,12 +14923,15 @@ window.SKIX_PARTNER_CARDS = [
         filterQuantityReview: handoff('받으신 필터의 수량이 다르면 해당 계약에 발송된 필터 구성과 수량을 확인해야 해요.', [
           ['계약별 발송 수량 상담', '$handoff'], ['다른 배송 문의', 'filterIssue'], ['여기서 마치기', '$finish']
         ]),
-        filterSchedule: resolved('s2', [contractCase('filterUpcoming', '261125-029')]),
-        filterDispatchStatus: resolved('s3', [contractCase('filterUpcoming', '261125-029')]),
-        filterReceivedStatus: resolved('s3', [contractCase('filterUpcoming', '261125-029')]),
+        filterSchedule: resolved('s2', [contractCase('filterUpcoming', '261125-029'), contractCase('filterPreDispatch', '261125-129')]),
+        filterDispatchStatus: resolved('s3', [contractCase('filterUpcoming', '261125-029'), contractCase('filterPreDispatch', '261125-129')]),
+        filterReceivedStatus: resolved('s3', [contractCase('filterUpcoming', '261125-029'), contractCase('filterPreDispatch', '261125-129')]),
         filterUpcoming: result('이번 달은 배송 예정월이 아니에요. 필터는 다음 배송 예정월에 순차 발송돼요.', [
           ['현재 등록 배송 주소 확인', 'filterRegisteredAddress'], ['다른 문의', '$menu']
         ], [{ title: '배송 예정', detail: '다음 달' }]),
+        filterPreDispatch: result('이번 달 배송 예정인 필터는 아직 출고되지 않았어요. 도착 예정일을 확인해 주세요.', [
+          ['현재 등록 배송 주소 확인', 'filterRegisteredAddress'], ...close
+        ], [{ title: '배송 상태', detail: '출고 전' }]),
         filterRegisteredAddress: result('다음 필터는 등록된 주소로 배송돼요.', [
           ['다음 배송 주소만 변경', 'filterAddressScope'], ['다른 문의', '$menu']
         ], [{ title: '등록 배송 주소', detail: '[필터 배송 주소]' }]),
@@ -14933,7 +14949,9 @@ window.SKIX_PARTNER_CARDS = [
           ['제품 사용·필터 배송 주소만 변경', 'filterAddressOnly'], ['계약자 주소도 변경', '@28'], ['뒤로', 'filterIssue']
         ]),
         filterAddressOnly: form('앞으로 필터를 받을 주소를 입력해 주세요.', ['address'], 'filterAddressSaved', '주소 변경'),
-        filterAddressSaved: result('다음 필터 배송지 변경 내용을 확인했어요.', deferred, [{ title: '다음 배송 주소', detail: '[필터 배송 주소]' }])
+        filterAddressSaved: result('이 대화에 제품 사용 주소와 다음 필터 배송지 변경을 반영했어요. 실제 주소 변경은 운영 환경에서 진행돼요.', close, [
+          { title: '다음 배송 주소', detail: '[필터 배송 주소]' }
+        ])
       }
     },
     30: {
@@ -14946,7 +14964,10 @@ window.SKIX_PARTNER_CARDS = [
           ['계약자·사용자 다시 확인', 'careAuthority'], ['상담사 연결', '$handoff'], ...deferred
         ]),
         careVerify: auth('안심OK 방문 정보를 보호하기 위해 휴대폰을 확인해 주세요.', 'careOwner', 's7'),
-        careOwner: resolved('s7', [knownCustomer('careLookup')]),
+        careOwner: resolved('s7', [knownCustomer('careLookup'), matchIdentity('careUserAuthority', registeredProductUser)]),
+        careUserAuthority: resolved('careAuthorityUnavailable', [
+          { target: 'careLookup', fields: ['$choice'], match: '^제품 사용자$' }
+        ]),
         careLookup: lookup('확인할 계약번호나 제품명과 제품을 사용하시는 주소를 차례로 입력해 주세요.', [contractField, 'address'], 'careStatus', '계약 확인'),
         careVisitMonth: choice('안심OK 방문 예정월을 바꾸려고 하시나요?', [
           ['방문월 변경 요청', 'careVisitMonthChange'], ['당월 방문 일정 확인', 'careCurrentStatus']
@@ -14961,7 +14982,8 @@ window.SKIX_PARTNER_CARDS = [
         s4: { message: '공기청정기 계약에 연체 요금이 3회 있어요. 납부가 확인되면 안심OK 방문 일정을 다시 확인할 수 있어요.', items: [
           { title: '제품', detail: '공기청정기 · ACL-1000' }, { title: '미납 요금', detail: '59,700원 · 3회' }
         ], actions: [['요금 납부 안내', 'E7'], ['나중에 확인', '$finish']] },
-        s5: { message: '관할 지국이나 방문 담당자의 연락이 필요한 경우예요.', actions: [['관할 지국 연락 요청', 'careCallback'], ['상담사 연결', 'E8']] },
+        s5: { message: '확인하신 계약의 관할 지국에 연락을 요청할 수 있어요. 전달할 내용과 연락받기 편한 시간을 알려 주세요.',
+          actions: [['관할 지국 연락 요청', 'careCallback'], ['상담사 연결', 'E8']] },
         s6: { actions: [['연락처 변경 절차 확인', '@28']], fields: [], message: '안심OK 안내에 사용할 연락처는 고객정보 변경에서 확인할 수 있어요.' },
         s7: {
           message: '입력하신 신청자 정보와 일치하는 안심OK 고객을 찾지 못했어요. 성함과 휴대폰 번호를 다시 확인해 주세요.',
@@ -14972,7 +14994,10 @@ window.SKIX_PARTNER_CARDS = [
           ['계약·주소 다시 입력', 'careLookup'], ['상담사 연결', '$handoff'], ...deferred
         ]),
         careStatus: resolved('careContractNotFound', [
-          matchIdentity('careVisitMonth', { [contractField.label]: '^(?:직수\\s*정수기(?:\\s*계약)?|SK-261125-0(?:29|30|31))$', '주소': addressMatch })
+          matchIdentity('careVisitMonth', { '휴대폰 번호': ownerPhoneMatch,
+            [contractField.label]: '^(?:직수\\s*정수기(?:\\s*계약)?|SK-261125-0(?:29|30|31))$', 주소: addressMatch }),
+          matchIdentity('careVisitMonth', { '휴대폰 번호': registeredProductUser['휴대폰 번호'],
+            [contractField.label]: '^(?:직수\\s*정수기(?:\\s*계약)?|SK-261125-029)$', 주소: addressMatch })
         ]),
         careCurrentStatus: resolved('s2', [contractCase('s3', '261125-030'), contractCase('s4', '261125-031')]),
         careAddress: choice('방문 주소가 바뀌면 담당 관할도 달라질 수 있어요. 고객정보 변경에서 주소를 확인해 주세요.', [
@@ -14997,12 +15022,14 @@ window.SKIX_PARTNER_CARDS = [
         ], [{ title: '제품', detail: '공기청정기 · ACL-1000' }]),
         carePaidSchedule: result('공기청정기의 이번 달 안심OK 방문 일정은 아직 배정되지 않았어요.', [['담당자 연락 요청', 's5'], ['여기서 마치기', '$finish']],
           [{ title: '제품', detail: '공기청정기 · ACL-1000' }]),
-        careRequested: handoff('요청하신 내용을 확인했어요. 방문일 조율과 담당자 연락은 관할 지국에서 확인하는 업무예요.', [['상담 요청 안내', '$handoff'], ...deferred])
+        careRequested: { ...handoff('관할 지국에 전달할 내용을 확인했어요. 실제 전달과 일정 조율은 운영 환경에서 진행돼요.',
+          [['관할 지국 연락 상담', '$handoff'], ...deferred]), items: [{ title: '요청 대상', detail: '안심OK 관할 지국' }] }
       }
     },
     31: {
       screens: {
-        s1: { actions: [['신규 가입', 'applicationStatus'], ['기존 제품 교체', 's3'], ['신청한 가입 상품 재확인', 'subscriptionReview'], ['제품 관리 방법·멤버십', 'subscriptionCare'], ['제휴카드 혜택', '@6']] },
+        s1: { actions: [['신규 가입', 'applicationStatus'], ['기존 제품 교체', 's3'], ['관리유형 변경', 'managementIdentity'],
+          ['신청한 가입 상품 재확인', 'subscriptionReview'], ['제품 관리 방법·멤버십', 'subscriptionCare'], ['제휴카드 혜택', '@6']] },
         s2: {
           lookupOnSubmit: true,
           fields: ['product', { ...field('희망 조건', '희망 기능, 의무사용기간, 방문주기 등', '방문관리, 5년 의무 사용'), required: false }],
@@ -15083,6 +15110,24 @@ window.SKIX_PARTNER_CARDS = [
         subscriptionCare: choice('사용 중인 제품의 관리 방법과 만기 후 멤버십을 구분해 안내해 드릴게요.', [
           ['현재 제품 관리 방법', 'replacementConsultation'], ['만기 후 멤버십 상담', '@32']
         ]),
+        managementIdentity: auth('관리유형을 바꿀 제품을 확인할게요.', 'managementOwner', 'managementUnverified'),
+        managementOwner: resolved('managementUnverified', [knownCustomer('managementContract')]),
+        managementContract: lookup('관리유형을 바꿀 계약과 제품 사용 주소를 알려 주세요.', [contractField, 'address'], 'managementLookup', '관리 대상 확인'),
+        managementLookup: resolved('managementContractNotFound', [
+          matchIdentity('managementChangeHandoff', { [contractField.label]: '^' + waterDocumentContract + '$', 주소: addressMatch })
+        ]),
+        managementUnverified: {
+          ...exception('입력하신 성함과 휴대폰 번호로 관리 계약을 조회할 수 없어요.', [
+            ['휴대폰 다시 확인', '$retrySmsApplicant'], ...deferred
+          ]), retryApplicant: 'managementIdentity'
+        },
+        managementContractNotFound: exception('입력하신 계약과 주소가 일치하는 제품을 찾지 못했어요.', [
+          ['계약과 주소 다시 확인', 'managementContract'], ['상담사 연결', '$handoff'], ...deferred
+        ]),
+        managementChangeHandoff: {
+          ...handoff('선택한 계약의 관리유형을 바꿀 수 있는지 상담사가 확인해 드려요.', [['관리유형 변경 상담', '$handoff'], ...deferred]),
+          items: [{ title: '확인한 제품', detail: '직수 정수기 · WPU-1000' }]
+        },
         replacementBranch: choice('제품 교체 조건을 확인할 계약을 찾아볼게요.', [
           ['보유 제품으로 확인', 'replacementIdentity'], ['상담 요청 안내', '$handoff'], ...deferred
         ]),
@@ -15090,11 +15135,24 @@ window.SKIX_PARTNER_CARDS = [
         replacementOwner: resolved('replacementUnverified', [knownCustomer('replacementContract')]),
         replacementContract: lookup('교체할 계약이나 제품과 현재 사용 주소를 알려 주세요.', [contractField, 'address'], 'replacementLookup', '보유 제품 확인'),
         replacementLookup: resolved('replacementContractNotFound', [
-          matchIdentity('replacementKnownProduct', { [contractField.label]: '^' + waterDocumentContract + '$', 주소: addressMatch })
+          matchIdentity('replacementKnownProduct', { [contractField.label]: '^' + waterDocumentContract + '$', 주소: addressMatch }),
+          matchIdentity('replacementNearExpiry', { [contractField.label]: '^SK-261125-131$', 주소: addressMatch }),
+          matchIdentity('replacementPenaltyReview', { [contractField.label]: '^SK-261125-231$', 주소: addressMatch })
         ]),
         replacementKnownProduct: result('등록된 제품을 확인했어요. 교체 가능 모델, 남은 계약 기간과 조건은 관할 지국에서 확인할 수 있어요.', [
           ['교체 조건 상담', '$handoff'], ['기존 계약·위약금 확인', '@7'], ...deferred
         ], [{ title: '등록 제품', detail: '직수 정수기 · WPU-1000' }]),
+        replacementNearExpiry: result('계약 만료가 가까워 교체 구독 조건을 관할 지국에서 확인할 수 있어요.', [
+          ['교체 구독 지국 상담', '$handoff'], ...deferred
+        ], [{ title: '확인한 계약', detail: 'SK-••••-5131' }, { title: '계약 만료까지', detail: '2개월' }]),
+        replacementPenaltyReview: result('이 계약은 만기 전 교체 대상인지 확인이 필요해요. 해약을 신청하면 위약금이 발생할 수 있어요.', [
+          ['위약금 알아보기', '@7'], ['해약 신청 상담', 'replacementTermination'], ['여기서 마치기', '$finish']
+        ], [{ title: '확인한 계약', detail: 'SK-••••-5231' }]),
+        replacementTermination: {
+          ...handoff('선택한 계약의 해약 신청을 상담사에게 문의할 수 있어요. 상담사가 해약금과 신청 내용을 확인해 드려요.',
+            [['해약 접수 상담 요청', '$handoff'], ['위약금 안내로 돌아가기', 'replacementPenaltyReview'], ...deferred]),
+          items: [{ title: '해약 문의 계약', detail: 'SK-••••-5231' }]
+        },
         replacementUnverified: {
           ...exception('입력하신 신청자 정보와 일치하는 고객을 찾지 못했어요. 성함과 휴대폰 번호를 다시 확인해 주세요.', [
             ['보유 제품 다시 확인', '$retrySmsApplicant'], ['제품 교체 상담', '$handoff'], ...deferred
@@ -15112,16 +15170,16 @@ window.SKIX_PARTNER_CARDS = [
     32: {
       screens: {
         s2: { lookupOnSubmit: true, actions: [['제품 제조번호 확인', 'membershipEligibility'], ['제조번호 확인 위치', 'membershipSerialGuide']], fields: [
-          field('제품 제조번호', '예: SKIX-2026-0123', 'SKIX-2026-0123')
+          field('제품 제조번호', '예: SKIX-2023-0123', 'SKIX-2023-0123')
         ] },
         s4: { actions: [['신규 구독 상담', '@31'], ['유상 필터교체 문의', 'membershipFilterReferral'], ['여기서 마치기', '$finish']] },
-        s5: { message: '이 제품의 멤버십 비용 항목을 안내해 드릴게요. 실제 금액은 제품별 적용 요금과 계약 상태를 확인한 뒤 안내받을 수 있어요.', items: [
+        s5: { message: '계약 만료와 제조연월 기준을 충족했어요. 월 멤버십료와 전체 필터 교체비는 모델별 적용 금액을 확인해 안내해 드려요.', items: [
+          { title: '확인한 제품', detail: '직수 정수기 · WPU-1000' },
           { title: '월 멤버십료', detail: '제품·계약에 따라 확인' }, { title: '전체 필터 교체비', detail: '제품 모델에 따라 확인' }
         ], actions: [['가입 상담 안내', 's6'], ['계약·관리 조건 확인', 'membershipTerms'], ['가입 없이 다른 방법 확인', 'membershipAlternatives']] },
         membershipEligibility: resolved('membershipNotFound', [
           { target: 's4', fields: ['제품 제조번호'], match: '^SKIX-2019-0123$' },
-          { target: 's3', fields: ['제품 제조번호'], match: '^SKIX-2022-0123$' },
-          { target: 'E6', fields: ['제품 제조번호'], match: '^SKIX-2026-0000$' },
+          { target: 'membershipIdentity', fields: ['제품 제조번호'], match: '^SKIX-202[234]-0123$' },
           { target: 'membershipContractReview', fields: ['제품 제조번호'], match: '^SKIX-2026-0123$' },
           { target: 'membershipPrintedSerial', fields: ['제품 제조번호'], match: '^(?:[A-Z0-9]{14}\\d(?:0[1-9]|1[0-2])\\d{5}|[A-Z0-9]{15}\\d{2}[A-L]\\d{5})$' }
         ]),
@@ -15131,6 +15189,28 @@ window.SKIX_PARTNER_CARDS = [
         membershipNotFound: exception('제조번호로 제품을 확인하기 어려워요. 제품 라벨의 제조번호를 확인해 주세요.', [['제조번호 다시 입력', 's2'], ['제조번호 확인 위치', 'membershipSerialGuide'], ['가입 상담 안내', 's6']]),
         membershipSerialGuide: result('제품 라벨에서 ‘제조번호’ 또는 ‘S/N’으로 표시된 번호를 확인해 주세요. 모델명과 제조번호가 따로 적혀 있다면 제조번호 전체를 사용해 주세요.', [
           ['제조번호 입력', 's2'], ['라벨 확인이 어려워요', 's6']
+        ]),
+        membershipIdentity: auth('제조번호와 일치하는 등록 제품을 찾아볼게요.', 'membershipOwner', 'membershipUnverified'),
+        membershipOwner: resolved('membershipUnverified', [knownCustomer('membershipAddress')]),
+        membershipUnverified: {
+          ...exception('성함과 휴대폰 번호로 조회되는 제품을 확인하지 못했어요.', [
+            ['휴대폰 다시 확인', '$retrySmsApplicant'], ['가입 조건 상담', '$handoff'], ...deferred
+          ]), retryApplicant: 'membershipIdentity'
+        },
+        membershipAddress: lookup('등록 제품을 사용하시던 주소를 알려 주세요.', ['address'], 'membershipVerifiedEligibility', '사용 주소 확인'),
+        membershipVerifiedEligibility: resolved('membershipAddressNotFound', [
+          matchIdentity('s3', { '제품 제조번호': '^SKIX-2022-0123$', 주소: addressMatch }),
+          matchIdentity('s5', { '제품 제조번호': '^SKIX-2023-0123$', 주소: addressMatch }),
+          matchIdentity('membershipNearExpiry', { '제품 제조번호': '^SKIX-2024-0123$', 주소: addressMatch })
+        ]),
+        membershipAddressNotFound: exception('입력하신 제품 사용 주소와 일치하는 등록 계약을 찾지 못했어요.', [
+          ['주소 다시 입력', 'membershipAddress'], ['다른 제조번호 입력', 's2'], ['가입 조건 상담', '$handoff'], ...deferred
+        ]),
+        s3: { message: '확정된 구독 계약이에요. 만기월에 방문 담당자가 멤버십료, 가입 방법, 계약기간과 연장 방법을 안내해 드려요.', actions: [
+          ['방문 담당자 상담', '$handoff'], ['여기서 마치기', '$finish']
+        ] },
+        membershipNearExpiry: handoff('계약이 만료된 뒤 아직 4개월이 지나지 않았어요. 방문 담당자가 지금 가입할 수 있는지 확인해 드려요.', [
+          ['방문 담당자 상담', '$handoff'], ['다른 관리 방법 확인', 'membershipAlternatives'], ...deferred
         ]),
         membershipContractReview: handoff('멤버십 가입 가능 여부는 계약 만료 시점과 제조연월을 함께 확인해야 해요. 방문 관리 담당자가 해당 제품의 조건을 확인해요.', [
           ['가입 상담 안내', 's6'], ['다른 관리 방법 확인', 'membershipAlternatives'], ['여기서 마치기', '$finish']
@@ -15206,7 +15286,8 @@ window.SKIX_PARTNER_CARDS = [
         ]),
         s5: { actions: [['사전 연락 요청', 'visitCallbackNote'], ['일정 안내로 충분해요', 's7']] },
         visitCallbackNote: { ...form('방문 전에 연락받기 편한 시간이나 담당 매니저가 알아야 할 사항을 입력해 주세요.', [{ ...field('요청 사항', '연락을 받기 편한 시간', '오전 9시 전에 연락 부탁드려요'), required: false }], 's6', '요청 내용 확인'), advanceOnSubmit: true },
-        s6: { message: '방문 전 연락 요청 내용을 확인했어요. 연락 시간은 담당 사업장과 방문 매니저가 확인하는 사항이에요.', actions: [['상담 요청 안내', '$handoff'], ...deferred] },
+        s6: { message: '담당 사업장에 전달할 사전 연락 요청을 확인했어요. 실제 전달과 연락 시간 확인은 운영 환경에서 진행돼요.',
+          actions: [['상담 요청 안내', '$handoff'], ...deferred] },
         visitNotFound: exception('확인할 수 있는 방문 접수가 없어요. 접수 내역 또는 다시 방문 신청을 확인할 수 있어요.', [
           ['AS 접수 내역 확인', '@13'], ['새 방문 접수', '@12'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
         ])
@@ -15225,25 +15306,22 @@ window.SKIX_PARTNER_CARDS = [
         serviceSaleType: choice('제품의 판매 또는 이용 유형을 알려 주세요.', [
           ['구독 제품', 'serviceCostLookup'], ['멤버십·일시불 구매 제품', 'serviceCostUnconfirmed'], ['판매 유형을 모르겠어요', 'serviceCostUnconfirmed']
         ]),
-        serviceSingleCriteria: choice('일시불 제품의 비용은 서비스 종류와 제품 보증 상태에 따라 달라요.', [
-          ['하자보수기간 내 AS', 'serviceWarranty'], ['하자보수기간 종료 또는 고객 과실', 'servicePaid'],
-          ['이전설치·필터 교체 또는 보증을 모르겠어요', 'serviceCostUnconfirmed']
-        ]),
         serviceAsProduct: lookup('점검 비용을 확인할 제품명이나 모델명을 입력해 주세요.', ['product'], 'serviceAsSaleType', '제품 확인'),
-        serviceAsSaleType: choice('이 제품을 어떻게 이용하고 계신가요?', [
-          ['구독 이용 중', 'serviceActiveCoverage'], ['구독 만료 또는 고객 과실', 'servicePaid'],
-          ['일시불 구매', 'serviceSingleCriteria'], ['멤버십·계약 상태를 확인하고 싶어요', 's5']
+        serviceAsSaleType: result('등록 제품은 계약과 보증 상태를 확인한 뒤 적용 기준을 안내해요. 제품 자체 고장인지, 수리 비용이 발생하는지는 방문 점검에서 확인해요.', [
+          ['등록 제품 비용 확인', 'serviceOwnedIdentity'], ['일시불 제품 보증 기준', 'serviceWarranty'],
+          ['AS 접수 안내', '@12'], ['여기서 마치기', '$finish']
+        ], [
+          { title: '구독 이용 기간', detail: '제품 자체 고장은 무상 적용 가능' },
+          { title: '일시불·단납', detail: '구매 후 1년 또는 제품별 하자보수기간 확인' },
+          { title: '보증 예외', detail: '보증기간 종료, 고객 부주의나 외부 요인은 현장 확인 후 유상 가능' }
         ]),
         serviceActiveCoverage: result('구독 기간에 제품 자체의 고장이 발생하면 무상 수리가 적용될 수 있어요. 고객 부주의, 외부 요인과 일부 부품은 현장 확인 후 비용이 발생할 수 있어요.', [
           ['AS 접수 안내', '@12'], ['비용 안내로 마치기', '$finish']
-        ]),
+        ], [{ title: '확인한 제품', detail: '직수 정수기 · WPU-1000' }, { title: '판매 유형', detail: '구독' }]),
         serviceValvePricing: result('가정용 구독 정수기와 조리수 밸브를 함께 설치할 때의 기존 기준표 참고 금액이에요. 적용 가능 여부와 실제 비용은 모델과 설치 환경을 확인한 뒤 안내할 수 있어요.', [
           ['재설치 절차 확인', '@9'], ['밸브만 설치하는 경우', 'serviceValveOnlyCost'], ['여기서 마치기', '$finish']
         ], [{ title: '가정용 구독 정수기와 조리수 밸브 재설치 예시', detail: '43,000원' }, { title: '분리 기본비 예시', detail: '28,000원' }]),
         serviceWarranty: result('일시불 구매 후 1년 이내에 제품 자체의 고장이 발생하면 무상 수리가 적용될 수 있어요. 단납 제품은 해당 제품의 하자보수기간을 따라요. 고객 부주의나 외부 요인으로 생긴 고장은 유상일 수 있어요.', [
-          ['AS 접수 안내', '@12'], ['비용 안내로 마치기', '$finish']
-        ]),
-        servicePaid: result('보증기간이 끝났거나 고객 과실에 해당하면 방문 점검과 부품·수리 비용이 발생할 수 있어요. 적용 금액은 제품과 증상 확인 뒤 안내해요.', [
           ['AS 접수 안내', '@12'], ['비용 안내로 마치기', '$finish']
         ]),
         serviceCostLookup: resolved('serviceCostUnconfirmed', [
@@ -15265,7 +15343,7 @@ window.SKIX_PARTNER_CARDS = [
           matchIdentity('serviceOwnedKind', { '제품명 또는 모델명': '^(직수\\s*정수기|정수기|WPU-1000)$', 주소: addressMatch })
         ]),
         serviceOwnedKind: { ...choice('확인한 등록 제품에서 어떤 서비스 비용을 알아보실까요?', [
-          ['이전설치', 's3'], ['필터 교체', 's4'], ['AS 점검', 's5']
+          ['이전설치', 's3'], ['필터 교체', 's4'], ['AS 점검', 'serviceActiveCoverage']
         ]), items: [{ title: '확인한 제품', detail: '직수 정수기 · WPU-1000' }, { title: '판매 유형', detail: '구독' }] },
         serviceOwnedUnverified: {
           ...exception('입력하신 신청자 정보와 일치하는 고객을 찾지 못했어요. 계약 정보 없이도 비용 적용 기준은 확인할 수 있어요.', [
@@ -15321,7 +15399,8 @@ window.SKIX_PARTNER_CARDS = [
         s7: { message: '희망 회수일을 확인했어요. 설치 담당자에게 추가로 전달할 내용이 있나요?',
           items: [{ title: '희망 회수일', detail: '[선택한 날짜]' }],
           actions: [['방문 담당자에게 전달', 'returnNote'], ['상담 요청 안내', '$handoff'], ['여기서 마치기', '$finish']] },
-        s8: { message: '방문 담당자에게 전달할 요청 내용을 확인했어요. 일정 변경 가능 여부는 방문 담당자가 확인하는 사항이에요.', items: [], actions: [['상담 요청 안내', '$handoff'], ...deferred] },
+        s8: { message: '방문 담당자에게 전할 내용을 확인했어요. 실제 전달과 일정 변경 가능 여부는 운영 환경에서 확인해요.', items: [],
+          actions: [['상담 요청 안내', '$handoff'], ...deferred] },
         returnContractState: resolved('returnContractNotFound', [
           { target: 'returnInquiry', fields: [contractField.label], match: '^(?:직수\\s*정수기(?:\\s*계약)?|SK-261125-03[5-8])$' }
         ]),
@@ -15381,6 +15460,8 @@ window.SKIX_PARTNER_CARDS = [
     detail("발행일", "2026년 11월 25일"), detail("거래 상태", "승인"),
     detail("승인번호", "••••1234"), detail("결제액", "29,900원")
   ];
+  const oneTimeReceiptContract = detail("대상 계약", "SK-••••-5065");
+  const refundRegistrationTiming = detail("등록 시각 기준", "목요일 정오~월요일 정오 등록분 화요일 · 월요일 정오~목요일 정오 등록분 금요일");
   const confirmOrder = (product, orderNumber, state, next, back = "orderSelect") => ({
     ...choice(back === "orderSelect" ? "조회된 주문이 취소하려는 주문과 일치하는지 확인해 주세요."
       : "조회된 주문이 문의하신 주문과 일치하는지 확인해 주세요.", [["이 주문이 맞아요", next], ["다른 주문 선택", back]]),
@@ -15580,9 +15661,9 @@ window.SKIX_PARTNER_CARDS = [
           items: [arrearsCaseContract, ...arrearsCaseDay.items, ...(seoulDay >= 20 ? [detail("미납 금액", "상담사 확인 필요")] : [])],
           actions: seoulDay >= 20 ? [["미납요금 납부", "payment20PayReview"], ["결제정보 변경", "payment20ChangeReview"], ["다른 계약 확인", "s2"]] : [["다른 계약 확인", "s2"]]
         },
-        payment20PayReview: { ...handoff("선택하신 계약의 미납 금액과 납부 방법을 확인하려면 상담사에게 문의해 주세요.", arrearsCaseActions),
+        payment20PayReview: { ...handoff("이 계약의 미납 금액과 등록 수단을 확인한 뒤 납부할 수 있어요. 등록·신규 계좌나 카드, 기발급·신규 가상계좌 중 적용되는 수단은 상담사가 확인해요.", arrearsCaseActions),
           items: [arrearsCaseContract, detail("확인할 내용", "미납 금액 및 납부 방법")] },
-        payment20ChangeReview: { ...handoff("선택하신 계약의 결제정보를 바꾸려면 상담사에게 변경 가능 여부를 확인해 주세요.", arrearsCaseActions),
+        payment20ChangeReview: { ...handoff("이 계약의 결제정보를 바꾸려면 등록된 결제수단과 변경 가능 여부를 상담에서 먼저 확인해 주세요.", arrearsCaseActions),
           items: [arrearsCaseContract, detail("확인할 내용", "결제정보 변경")] },
         s8: { actions: [["가상계좌 입금 처리 확인", "depositConditions"], ["환불 등록·이력 문의", "@47"], ["상담 요청", "$handoff"]] },
         contractClosed: result("이 계약은 종료됐어요. 종료일 이후 정기 구독료는 청구되지 않아요.", [
@@ -15605,9 +15686,12 @@ window.SKIX_PARTNER_CARDS = [
         duplicateDepositPeriod: choice("조회된 중복 입금 내역 중 확인할 월을 선택해 주세요.", [
           ["2026년 11월 중복 입금 선택", "duplicateDepositReview"], ["다른 납부 월 확인 요청", "$handoff"]
         ]),
-        duplicateDepositReview: result("선택한 납부 월에 아래 금액이 중복 입금됐어요. 환불은 계약자 명의 계좌로 받을 수 있어요.", [
-          detail("중복 입금 대상 월", "2026년 11월"), detail("중복 입금액", "29,900원"), detail("환불 사유", "이중 납부")
-        ], [["환불 상담 요청", "$handoff"], ["다음 달 구독료에 반영 요청", "depositCarryDecision"], ["다른 문의", "$menu"]]),
+        duplicateDepositReview: result("선택한 납부 월에 아래 금액이 중복 입금됐어요. 환불을 접수할 때 계약자 명의 통장과 은행·계좌번호를 확인해요.", [
+          detail("대상 계약", "SK-••••-5044"), detail("환불 회차", "2026년 11월 매출분"),
+          detail("중복 입금 대상 월", "2026년 11월"), detail("중복 입금액", "29,900원"), detail("환불 사유", "이중 납부"),
+          detail("환불 계좌", "계약자 명의 계좌 확인 필요"),
+          detail("정기 환불 기준", "전주 목요일 정오~이번 주 월요일 정오 등록분은 화요일, 이번 주 월요일 정오~목요일 정오 등록분은 금요일에 지급돼요.")
+        ], [["환불 계좌 확인 상담", "$handoff"], ["다음 달 구독료에 반영 요청", "depositCarryDecision"], ["다른 문의", "$menu"]]),
         depositReturn: result("해약이 진행 중이에요. 제품 회수가 완료된 뒤 하루가 지나면 이중 결제 여부를 확인할 수 있어요.")
       }
     },
@@ -15687,11 +15771,11 @@ window.SKIX_PARTNER_CARDS = [
         s2: {
           message: "선택하신 조리기기의 AS 상담과 접수는 경동나비엔 고객센터에서 도와드려요. 고객센터 연락처를 문자로 받으시겠어요?",
           items: [detail("서비스 담당 업체", "경동나비엔"), detail("고객센터", "1588-1144")],
-          actions: [["문자로 받기", "$delivery"], ["문자 필요 없음", "$finish"]],
+          actions: [["문자로 받기", "$providerTextReview"], ["문자 필요 없음", "$finish"]],
           links: [{ label: "경동나비엔 서비스 안내", href: "https://next.kdnavien.co.kr/ko/service" }]
         },
         s4: {
-          message: "경동나비엔 고객센터 연락처를 문자로 받을 번호를 확인했어요.",
+          message: "경동나비엔 고객센터 연락처의 문자 발송 요청 내용을 확인했어요. 실제 발송은 운영 환경에서 진행돼요.",
           items: [detail("서비스 담당 업체", "경동나비엔"), detail("안내 연락처", "1588-1144"),
             detail("받는 방법", "SMS"), detail("받는 번호", "[마스킹된 수신처]"), detail("처리 상태", "발송 요청 내용 확인")]
         },
@@ -15708,6 +15792,12 @@ window.SKIX_PARTNER_CARDS = [
         s7: {
           message: "이 모델은 SK매직 서비스 상담에서 담당 업체와 접수 가능 여부를 확인해 드려요.",
           actions: [["서비스 접수 확인", "@12"], ["상담사 연결", "$handoff"]]
+        },
+        providerTextUnavailable: {
+          ...choice("이 웹 채팅에서는 기기의 전화번호를 바로 확인할 수 없어요. 문자를 받으려면 먼저 휴대폰을 확인해 주세요. 경동나비엔 고객센터 번호는 1588-1144예요.", [
+            ["휴대폰 확인", "$auditSms"], ["전화번호만 확인", "$finish"]
+          ]),
+          auth: { success: "$providerTextReview" }
         }
       }
     },
@@ -15725,7 +15815,7 @@ window.SKIX_PARTNER_CARDS = [
         replacementAuth: byPass("replacementEligibility", "s2"),
         renewalLookup: resolved("s2", [knownProduct("s3"), contractCase("membershipExpiry", "042"), contractCase("renewalArrears", "043")]),
         extensionEligibility: resolved("s2", [knownProduct("E7"), contractCase("membershipExpiry", "042"), contractCase("renewalArrears", "043")]),
-        terminationEligibility: resolved("s2", [knownProduct("s6"), contractCase("membershipExpiry", "042"), contractCase("renewalArrears", "043")]),
+        terminationEligibility: resolved("s2", [knownProduct("s6"), contractCase("s6", "042"), contractCase("membershipTerminationArrears", "043")]),
         replacementEligibility: resolved("s2", [knownProduct("s7"), contractCase("s7", "042"), contractCase("renewalArrears", "043")]),
         membershipExpiry: result("최초 설치일부터 멤버십 연장이 가능한 7년이 지나면 최종 만료돼요.", [
           detail("갱신 상태", "최종 만료 예정")
@@ -15768,9 +15858,12 @@ window.SKIX_PARTNER_CARDS = [
         optOutStatus: result("자동연장 거부 요청이 등록된 계약이에요.", [
           membershipExpiry, detail("자동연장", "제외")
         ]),
+        membershipTerminationArrears: result("갱신 시점의 미납 확인이 필요한 계약이에요. 납입할 금액이 있으면 처리 전에 납부 여부를 확인해요.", [
+          detail("확인된 계약 상태", "미납 확인 필요")
+        ], [["해약 희망일·사유 입력", "s6"], ["미납요금 확인", "@5"], ["여기서 마치기", "$finish"]]),
         s6: {
           advanceOnSubmit: true,
-          ...input("멤버십 해약 희망일과 해약 사유를 입력해 주세요. 해약일에 따라 정산액이 달라질 수 있어요.", [
+          ...input("멤버십 만료 2개월 전 자동 갱신을 알림톡으로 안내해요. 자동 갱신을 원하지 않으면 만료월 전에 요청할 수 있어요. 해약을 원하시면 희망일과 사유를 알려 주세요.", [
             { label: "해약 희망일", type: "date", placeholder: "YYYY-MM-DD" },
             { label: "해약 사유", type: "text", placeholder: "해약을 원하시는 이유", sample: "서비스 이용 계획 변경" }
           ], "해약 상담 내용 확인", "membershipTerminationReview")
@@ -15781,7 +15874,11 @@ window.SKIX_PARTNER_CARDS = [
           ]),
           items: [detail("해약 희망일", "[선택한 날짜]"), detail("해약 사유", "[멤버십 해약 사유]"), detail("납입 예정금액", "상담 확인 필요")]
         },
-        s7: { addActions: [["교체 구독 상담 요청", "$handoff"]] }
+        s7: { message: "우대 구독이 가능한지 관할 지국의 담당 매니저가 확인해요. 교체 구독 상담을 요청하시겠어요?",
+          items: [detail("요청 대상", "관할 지국 · 담당 MC")],
+          actions: [["교체 구독 상담 요청", "membershipReplacementReview"], ["여기서 마치기", "$finish"]] },
+        membershipReplacementReview: { ...handoff("관할 지국의 담당 매니저에게 전달할 상담 요청을 확인했어요. 실제 이관은 운영 환경에서 진행돼요."),
+          items: [detail("요청 목적", "최종 만료 후 우대 구독"), detail("요청 대상", "관할 지국 · 담당 MC")] }
       }
     },
     43: {
@@ -15808,7 +15905,15 @@ window.SKIX_PARTNER_CARDS = [
           ["계약 다시 확인", "s1"], ["판매 부서 확인 요청", "$handoff"]
         ]),
         giftChangeCases: resolved("giftUnconfirmed", [contractCase("s2", "000"), contractCase("s7", "043"),
-          contractCase("digitalGiftChange", "061"), contractCase("giftReview", "062"), knownGift("digitalGiftChange")]),
+          contractCase("digitalGiftChange", "061"), contractCase("giftPhysicalChange", "062"), knownGift("digitalGiftChange")]),
+        giftPhysicalChange: resolved("giftPhysicalOpenedCheck", [{
+          target: "giftReview", fields: ["$choice"],
+          match: "^(?:실물 사은품|포인트·네이버페이|아직 개봉하거나 사용하지 않았어요)$",
+          patterns: { "$choice": "^아직 개봉하거나 사용하지 않았어요$" }
+        }]),
+        giftPhysicalOpenedCheck: choice("조회하신 혜택은 실물 사은품이에요. 받으신 사은품을 개봉하거나 사용하셨나요?", [
+          ["개봉 또는 사용했어요", "s5"], ["아직 개봉하거나 사용하지 않았어요", "giftReview"]
+        ]),
         giftSupportCases: resolved("giftUnconfirmed", [contractCase("s2", "000"), contractCase("s7", "043"),
           contractCase("digitalGiftChange", "061"), contractCase("giftEvidence", "062"), knownGift("digitalGiftChange")]),
         giftSellerCases: resolved("giftUnconfirmed", giftServiceCases("s7")),
@@ -15870,7 +15975,7 @@ window.SKIX_PARTNER_CARDS = [
         },
         s5: {
           message: "서비스매니저가 방문해 설치 가능 여부를 확인해요. 현장에서 설치가 어려워 접수를 취소해도 출장료가 발생할 수 있어요. 계약 주소도 바꾸시려면 ‘보유 제품으로 재설치 접수’를 선택해 주세요.",
-          actions: [["재설치 방문 접수", "s6"], ["이사 후 설치 환경 확인", "installationMoveDate"],
+          actions: [["재설치 방문 접수", "installationApplicant"], ["이사 후 설치 환경 확인", "installationApplicant"],
             ["보유 제품으로 재설치 접수", "@9"], ["안내만 받기", "$finish"]]
         },
         installationMoveDate: { ...input("이사 예정일을 입력해 주세요. 이사일 다음 영업일부터 현장 방문을 요청할 수 있어요.", [
@@ -15885,15 +15990,14 @@ window.SKIX_PARTNER_CARDS = [
         countertopGuide: result("싱크대 상판의 재질과 설치할 제품에 따라 타공할 수 있는지 확인이 필요해요. 모델을 알려 주시면 상담사가 확인할 내용을 안내해 드려요.", [], [
           ["타공 크기·호스 안내", "s3"], ["상담사 연결", "$handoff"], ["다른 문의", "$menu"]
         ]),
-        s6: {
-          message: "성함과 재설치 주소, 방문 희망일, 당일 연락받을 번호를 차례로 입력해 주세요. 계약에 따라 방문 비용이 달라질 수 있어요.",
-          items: [],
-          fields: ["name", "address", "date", "phone"], actions: [["재설치 방문 요청", "installationCustomerCheck"], ["뒤로", "s5"]]
+        installationApplicant: {
+          ...lookup("서비스를 받으실 분의 정보와 재설치 주소를 먼저 확인할게요.", ["name", "address", "phone"], "설치 고객 확인", "installationCustomerCheck"),
+          actions: [["설치 고객 확인", "installationCustomerCheck"], ["뒤로", "s5"]]
         },
         installationCustomerCheck: resolved("installationEquipmentCheck", [{ target: "installationMultipleCustomers",
           fields: ["휴대폰 번호"], match: "^01000000009$" }]),
         installationMultipleCustomers: choice("이 번호로는 대상 계약을 하나로 특정하기 어려워요. 계약 주소도 바꾸거나 보유 제품을 접수하려면 본인 확인 후 대상 제품을 찾아주세요.", [
-          ["등록 고객 확인", "installationCustomerAuth"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["연락처 다시 입력", "s6"]
+          ["등록 고객 확인", "installationCustomerAuth"], ["설치 환경 확인으로 계속", "installationEquipmentCheck"], ["연락처 다시 입력", "installationApplicant"]
         ]),
         installationCustomerAuth: {
           ...choice("서비스받으실 분의 등록 휴대폰을 확인할게요.", [["휴대폰 확인", "$auditSms"]]),
@@ -15910,12 +16014,12 @@ window.SKIX_PARTNER_CARDS = [
         ]),
         installationCustomerMismatch: {
           ...handoff("인증한 성함과 휴대폰 번호로 등록된 고객을 확인하지 못했어요. 서비스받으실 분의 등록 정보를 다시 확인해 주세요.", [
-            ["등록 정보 다시 확인", "$retrySmsApplicant"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+            ["등록 정보 다시 확인", "$retrySmsApplicant"], ["설치 환경 확인으로 계속", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
           ]),
           retryApplicant: "installationCustomerAuth"
         },
         installationAddressMismatch: handoff("입력하신 주소와 일치하는 등록 제품을 찾지 못했어요. 제품을 사용하시던 주소를 다시 확인해 주세요.", [
-          ["등록 주소 다시 입력", "installationRegisteredAddress"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+          ["등록 주소 다시 입력", "installationRegisteredAddress"], ["설치 환경 확인으로 계속", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
         ]),
         installationWaterCustomer: result("주소와 일치하는 보유 제품을 찾았어요. 재설치할 제품을 선택해 주세요.", [
           detail("등록 고객", "김○○"), detail("사용 주소", "서울 영등포구 문래동"), detail("연락처", "010-••••-0009"),
@@ -15925,21 +16029,32 @@ window.SKIX_PARTNER_CARDS = [
           detail("등록 고객", "김○○"), detail("사용 주소", "서울 영등포구 신길동"), detail("연락처", "010-••••-0009"),
           detail("보유 제품", "식기세척기 · DWA-2000")
         ], [["식기세척기 재설치 선택", "@9"], ["다른 주소 확인", "installationRegisteredAddress"]]),
-        installationEquipmentCheck: resolved("s7", [
+        installationEquipmentCheck: resolved("$installationDateIntake", [
           { target: "valveChoice", fields: ["제품명 또는 모델명"], match: "정수기|wpu" }
         ]),
         valveChoice: choice("정수기를 재설치할 때 조리수 밸브도 함께 설치할까요?", [
-          ["조리수 밸브 설치 함께 요청", "valveBooked"], ["조리수 밸브 필요 없음", "s7"]
+          ["조리수 밸브 함께 설치", "$installationDateIntake"], ["조리수 밸브 필요 없음", "$installationDateIntake"]
         ]),
+        s6: {
+          ...lookup("방문을 원하시는 날짜와 당일 연락을 받을 번호를 알려 주세요.", ["date",
+            { label: "방문 연락처", type: "tel", placeholder: "휴대폰 번호", required: false, skipLabel: "입력한 연락처 사용" }
+          ], "일정과 연락처 확인", "installationBookingReview"),
+          actions: [["일정과 연락처 확인", "installationBookingReview"], ["뒤로", "s5"]], items: []
+        },
+        installationBookingReview: {
+          ...choice("재설치할 제품과 방문 정보를 확인해 주세요. 정확한 비용과 설치 가능 여부는 제품 계약과 방문 환경을 확인한 뒤 안내해요.", [
+            ["재설치 방문 요청", "$completeInstallationRequest"], ["방문 희망일·연락처 수정", "s6"], ["여기서 마치기", "$finish"]
+          ])
+        },
         s7: {
-          message: "재설치 방문 요청을 확인했어요. 방문 시 설치 환경을 확인한 뒤 설치 가능 여부를 안내해요.",
+          message: "재설치 방문 요청 내용을 확인했어요. 실제 접수와 현장 설치 가능 여부는 운영 환경에서 확인해요.",
           items: [detail("접수번호", "ES-261125-044"), detail("방문 희망일", "[선택한 날짜]"), detail("방문 연락처", "[마스킹된 번호]"),
             detail("재설치 비용", "모델과 구독·멤버십·일시불 유형 확인 후 안내"),
             detail("접수 내용", "재설치 및 현장 설치 가능 여부 확인")],
           actions: [["사전 연락 요청", "@34"], ["접수 안내 알림톡 받기", "installationNotice"],
             ["제품별 비용 확인", "@35"], ["추가 요청 없음", "$finish"]]
         },
-        valveBooked: result("재설치 요청에 조리수 밸브 설치도 포함했어요. 방문 시 설치 환경을 확인해요.", [
+        valveBooked: result("조리수 밸브 설치를 포함한 재설치 요청 내용을 확인했어요. 실제 접수와 현장 확인은 운영 환경에서 진행돼요.", [
           detail("접수번호", "ES-261125-044"), detail("요청 범위", "재설치 · 조리수 밸브"),
           detail("방문 희망일", "[선택한 날짜]"), detail("방문 연락처", "[마스킹된 번호]"),
           detail("재설치 비용", "모델·계약 유형별 비용과 조리수 밸브 비용 확인 필요")
@@ -16067,7 +16182,17 @@ window.SKIX_PARTNER_CARDS = [
           ["세금계산서 재발송 문의", "prepaidTaxInvoiceDate"]
         ]),
         prepaidReceiptCheck: resolved("prepaidReceipt", [contractCase("s6", "059"), contractCase("prepaidReceiptUnavailable", "058")]),
-        s6: { actions: [["견적서 받기", "quoteDelivery"]] },
+        s6: {
+          message: "선납 결제가 아직 완료되지 않았어요. 견적서를 받거나 이 선납 건의 결제를 확인할 수 있어요.",
+          items: [detail("선납 상태", "결제 대기")],
+          actions: [["견적서 받기", "quoteDelivery"], ["이 선납 건 결제하기", "prepaidPendingPayment"], ["여기서 마치기", "$finish"]]
+        },
+        prepaidPendingPayment: {
+          ...handoff("선택하신 선납 건의 결제 금액과 적용 회차를 확인해야 해요. 상담사가 납부할 수 있는 수단을 안내해 드려요.", [
+            ["선납 결제 상담 요청", "$handoff"], ["견적서 받기", "quoteDelivery"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [detail("선납 상태", "결제 대기"), detail("결제 금액·적용 회차", "상담사 확인 필요")]
+        },
         quoteDelivery: input("견적서를 받으실 이메일 주소를 입력해 주세요.", ["email"], "견적서 발송 요청", "s7"),
         s7: {
           message: "선납 견적서 발송 요청을 확인했어요.",
@@ -16083,7 +16208,15 @@ window.SKIX_PARTNER_CARDS = [
         prepaidReceiptSent: result("결제가 완료된 계약의 선납영수증 발송 요청을 확인했어요.", [
           detail("발송 방법", "[발송 방법]"), detail("수신처", "[마스킹된 수신처]")
         ]),
-        prepaidReceiptUnavailable: result("선납이 취소된 계약은 이 선납영수증을 발송할 수 없어요.", [], [["선납 문의", "$handoff"]]),
+        prepaidReceiptUnavailable: result("이미 취소된 선납 건의 영수증은 발송할 수 없어요. 같은 계약에 선납을 다시 신청하시겠어요?", [
+          detail("선납 상태", "취소")
+        ], [["선납 다시 신청 문의", "prepaidRestartReview"], ["신청하지 않기", "$finish"]]),
+        prepaidRestartReview: {
+          ...handoff("선택한 계약의 납부 가능 회차와 적용 조건을 상담사에게 확인한 뒤 다시 신청할 수 있어요.", [
+            ["선납 신청 상담 요청", "$handoff"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [detail("확인할 내용", "선납 가능 회차와 금액")]
+        },
         prepaidTaxInvoiceDate: lookup("세금계산서에 표시된 발행일을 입력해 주세요.", [
           { label: "세금계산서 발행일", type: "date", sample: "2026-11-25" }
         ], "세금계산서 조회", "prepaidTaxInvoiceState"),
@@ -16156,7 +16289,8 @@ window.SKIX_PARTNER_CARDS = [
           [["환불 이력 확인", "@47"], ["다른 주문 확인", "s2"]]),
         s4: {
           message: "설치 전에 취소한 주문의 선납금은 등록된 계좌로 5일 이내 환불될 예정이에요. 실제 지급일은 환불 등록 시점과 처리 상태를 확인해 안내해요.",
-          items: [detail("환불 사유", "계약접수취소"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"), detail("처리 상태", "환불대기")],
+          items: [detail("환불 사유", "계약접수취소"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"),
+            detail("처리 상태", "환불대기"), refundRegistrationTiming],
           actions: [["환불 이력 확인", "@47"], ["다른 문의", "$menu"]]
         },
         s5: {
@@ -16183,8 +16317,10 @@ window.SKIX_PARTNER_CARDS = [
         ]),
         s3: {
           message: "환불이 결정됐고 지급을 기다리고 있어요. 등록 시점에 따라 화요일 또는 금요일에 지급돼요.",
-          items: [detail("환불 상태", "환불대기"), detail("환불 금액", "29,900원"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234")]
+          items: [detail("환불 상태", "환불대기"), detail("환불 금액", "29,900원"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"),
+            detail("승인 요일 기준", "금·토·일·월 승인 시 화요일 · 화·수·목 승인 시 금요일"), refundRegistrationTiming]
         },
+        s4: { actions: [["상담사 연결", "$handoff"], ["다른 문의", "$menu"]] },
         refundComplete: result("조회한 환불은 지급이 완료됐어요.", [
           detail("환불 상태", "환불승인"), detail("환불 금액", "29,900원"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"),
           detail("입금 완료일", "2026년 11월 24일")
@@ -16203,7 +16339,7 @@ window.SKIX_PARTNER_CARDS = [
         retryPriorMonth: result("제휴카드 재결제는 당월 납부 건을 확인한 뒤 진행할 수 있어요.", [
           detail("결제 구분", "지난달 납부")
         ], [["당월 납부 내역 확인", "@39"], ["다른 문의", "$menu"]]),
-        retryCms: choice("기존 자동이체 건은 계약자 명의 계좌로 환불해야 해요. 환불 계좌를 확인해 주세요.", [
+        retryCms: choice("기존 자동이체 건은 계약자 명의 계좌로 환불해요. 환불이 등록되면 5일 이내 지급될 예정이에요.", [
           ["환불 계좌 확인", "s6"], ["다른 문의", "$menu"]
         ]),
         s5: {
@@ -16277,8 +16413,12 @@ window.SKIX_PARTNER_CARDS = [
       screens: {
         s1: { actions: [
           ["발행 여부 확인", "receiptLookup"], ["영수증 받기", "receiptLookup"],
-          ["새로 발행 신청", "receiptLookup"], ["전월분 소급 발행", "retroactiveLookup"], ["발행번호 안내", "receiptNumberLookup"]
+          ["새로 발행 신청", "receiptLookup"], ["전월분 소급 발행", "retroactiveLookup"], ["발행번호 안내", "receiptNumberLookup"],
+          ["정기 발송 문의", "regularCashReceiptGuide"]
         ] },
+        regularCashReceiptGuide: result("현금영수증은 정기 발송하지 않아요. 국세청 홈택스에서 확인하거나 이미 승인된 영수증을 한 번 받아보실 수 있어요.", [], [
+          ["영수증 받기", "receiptLookup"], ["여기서 마치기", "$finish"]
+        ]),
         receiptLookup: lookup("현금영수증을 확인할 계약을 입력해 주세요.", contract, "계약 확인", "receiptAuth"),
         retroactiveLookup: lookup("전월 현금영수증을 확인할 계약을 입력해 주세요.", contract, "계약 확인", "retroactiveAuth"),
         receiptAuth: byPass("receiptCases", "s2"),
@@ -16317,9 +16457,37 @@ window.SKIX_PARTNER_CARDS = [
         receiptBusinessFixed: result("이 계약의 현금영수증 발행번호는 등록된 사업자등록번호예요. 정기결제의 발행번호는 변경할 수 없어요.", [
           detail("발행 구분", "개인사업자 · 정기결제"), detail("발행번호", "123-••-•••90")
         ], [["일회성 납부 확인", "@4"], ["다른 문의", "$menu"]]),
-        receiptNumberAllowed: choice("개인의 일회성 실시간 이체 또는 가상계좌 납부에 한해 발행번호 변경 여부를 확인할 수 있어요.", [
-          ["요금 납부 절차 확인", "@4"], ["상담 요청", "$handoff"]
-        ]),
+        receiptNumberAllowed: {
+          ...choice("확인하신 개인 계약에서 실시간 이체나 가상계좌로 한 번 납부할 때 현금영수증 발행번호를 바꿀 수 있어요.", [
+            ["이 계약의 일회성 납부 확인", "receiptOneTimeMethods"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract, detail("세금계산서", "발행 안 함")]
+        },
+        receiptOneTimeMethods: {
+          ...choice("이 계약에서 사용하실 일회성 납부 방법을 골라 주세요.", [
+            ["실시간 계좌이체", "receiptOneTimeNumber"], ["가상계좌", "receiptOneTimeNumber"], ["카드", "receiptOneTimeCard"],
+            ["다른 종류의 발행번호 상담", "$handoff"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract]
+        },
+        receiptOneTimeCard: {
+          ...handoff("카드로 납부할 때는 현금영수증 발행번호를 바꿀 수 없어요. 선택하신 계약의 카드 납부는 상담사가 확인해 드려요.", [
+            ["납부 상담 요청", "$handoff"], ["다른 납부 방법", "receiptOneTimeMethods"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract]
+        },
+        receiptOneTimeNumber: {
+          ...lookup("이번 납부의 현금영수증에 사용할 휴대폰 번호를 입력해 주세요.", [
+            { label: "발행용 휴대폰 번호", type: "tel", placeholder: "010-0000-0000", sample: "010-0000-1234" }
+          ], "발행번호 확인", "receiptOneTimeReview"),
+          items: [oneTimeReceiptContract, detail("납부 방법", "[일회성 납부 방법]")]
+        },
+        receiptOneTimeReview: {
+          ...handoff("이 계약의 납부 방법과 현금영수증 발행번호를 확인했어요. 상담사가 납부할 금액과 발행 정보를 확인한 뒤 진행해요.", [
+            ["이 계약의 납부 상담 요청", "$handoff"], ["발행번호 다시 입력", "receiptOneTimeNumber"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract, detail("납부 방법", "[일회성 납부 방법]"), detail("현금영수증 발행번호", "[일회성 발행번호]")]
+        },
         receiptNumberTaxConflict: result("세금계산서가 발행 중이면 일회성 이체나 가상계좌 납부 전에 이번 달에 발행된 세금계산서를 취소해야 해요. 이 경우 현금영수증 발행번호를 변경할 수 없어요.", [
           detail("발행 상태", "세금계산서 발행 중")
         ], [["세금계산서 상담", "$handoff"], ["다른 문의", "$menu"]]),
@@ -16415,10 +16583,10 @@ window.SKIX_PARTNER_CARDS = [
         commercialConsent: choice("SK매직의 영리성 정보 수신 동의를 어떻게 할까요?", [
           ["동의하기", "commercialAccepted"], ["동의 철회", "commercialWithdrawn"], ["현재 상태 유지", "$finish"]
         ]),
-        marketingAccepted: result("SK매직의 마케팅 활용 상태를 확인했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
-        marketingWithdrawn: result("SK매직의 마케팅 활용 동의를 철회했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
-        commercialAccepted: result("SK매직의 영리성 정보 수신 상태를 확인했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
-        commercialWithdrawn: result("SK매직의 영리성 정보 수신 동의를 철회했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]])
+        marketingAccepted: result("SK매직 마케팅 활용에 동의하신 내용을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("마케팅 활용", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        marketingWithdrawn: result("SK매직 마케팅 활용 동의 철회 요청을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("마케팅 활용", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        commercialAccepted: result("SK매직의 영리성 정보 수신에 동의하신 내용을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        commercialWithdrawn: result("SK매직의 영리성 정보 수신 동의 철회 요청을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]])
       }
     },
     50: {
@@ -16491,10 +16659,12 @@ window.SKIX_PARTNER_CARDS = [
     title: 'KB국민은행', masked: '••••-••••-4321', kind: 'transfer'
   };
   const sampleTransaction = {
+    issuedOn: '2026-11-25',
     title: '2026년 11월 카드 결제', detail: '신한카드 · 끝자리 1234 · 29,900원', kind: 'payment-record',
     receiptItems: [
       { title: '대상 계약', detail: '직수 정수기 · WPU-1000' },
       { title: '결제 월', detail: '2026년 11월' },
+      { title: '카드영수증 발행일', detail: '2026년 11월 25일' },
       { title: '납부 금액', detail: '29,900원' },
       { title: '납부 방법', detail: '카드 자동납부 · 신한카드 · 끝자리 1234' }
     ]
@@ -16759,16 +16929,25 @@ window.SKIX_PARTNER_CARDS = [
   }
 
   const paymentGroupProducts = new Map([['water', '직수 정수기'], ['air', '공기청정기'], ['bidet', '비데']]);
+  const paymentGroupFixtures = new Map([
+    ['water', { instrument: savedCard, paymentDetails: 'ordinaryPaymentDetails' }],
+    ['air', { instrument: savedAccount, paymentDetails: 'airPaymentDetails' }],
+    ['bidet', {}],
+    ['sk261125026', { instrument: savedCard, attemptedToday: true }],
+    ['sk261125027', { instrument: savedAccount }],
+    ['sk261125028', { giro: true }],
+    ['sk261125029', { instrument: savedCard, existingGroup: true }]
+  ]);
   const terminationDocumentFixtures = new Map([
-    ['water', { label: '직수 정수기', 20: 'inquiry', 21: 'finalized' }],
-    ['air', { label: '공기청정기', 20: 'inquiry', 21: 'finalized' }],
-    ['sk261125020', { label: 'SK-••••-5020', 20: 'calculated' }],
-    ['sk261125021', { label: 'SK-••••-5021', 20: 'calculated' }],
-    ['sk261125022', { label: 'SK-••••-5022', 21: 'returned' }],
-    ['sk261125023', { label: 'SK-••••-5023', 21: 'awaitingReturn' }]
+    ['water', { label: '직수 정수기', stage: 'inquiry' }],
+    ['air', { label: '공기청정기', stage: 'inquiry' }],
+    ['sk261125020', { label: 'SK-••••-5020', stage: 'finalized' }],
+    ['sk261125021', { label: 'SK-••••-5021', stage: 'finalized' }],
+    ['sk261125022', { label: 'SK-••••-5022', stage: 'returned' }],
+    ['sk261125023', { label: 'SK-••••-5023', stage: 'awaitingReturn' }]
   ]);
   const terminationStageLabels = {
-    inquiry: '해약 신청 전', calculated: '해약 신청 완료', finalized: '해약 확정',
+    inquiry: '해약 신청 전', finalized: '해약 확정',
     returned: '제품 회수 완료 · 해약 미확정', awaitingReturn: '제품 회수 전'
   };
 
@@ -16997,9 +17176,18 @@ window.SKIX_PARTNER_CARDS = [
     #transferPayment = {};
     #customerProfile;
     #editedPaymentMethods = {};
+    #filterAddresses = new Map();
+    static screeningCallback(message) {
+      const text = normalize(String(message ?? ''));
+      if (!/(?:구독|렌탈|계약).{0,25}심사|심사.{0,12}(?:구독|렌탈|계약)/u.test(text)) return false;
+      const callback = /(?:전화|연락|해피콜|통화).{0,12}(?:못받|놓쳤|부재|재요청|재연락)|(?:다시|부재중).{0,10}(?:전화|연락|해피콜|통화)|(?:전화|연락|해피콜)(?:를|을)?(?:다시)/u.test(text);
+      const decision = /심사(?:를|을)?(?:진행|승인|통과|완료|시작|대행|대신|해줘|해주세요)/u.test(text);
+      return callback && !decision;
+    }
+
     static inboundReviewReply(message) {
       const text = normalize(String(message ?? ''));
-      if (!/(?:구독|렌탈|계약).{0,25}심사|심사.{0,12}(?:구독|렌탈|계약)/u.test(text)) return '';
+      if (!/(?:구독|렌탈|계약).{0,25}심사|심사.{0,12}(?:구독|렌탈|계약)/u.test(text) || SKIXChat.screeningCallback(text)) return '';
       return '구독 심사나 진행 상황은 신청하신 판매처 또는 상담사가 확인해 드려요. 가입 방법이나 담당자 연락 요청을 확인하실 수 있어요.';
     }
 
@@ -17031,6 +17219,7 @@ window.SKIX_PARTNER_CARDS = [
         this.#transferPayment = {};
         this.#customerProfile = { ...initialCustomerProfile };
         this.#editedPaymentMethods = {};
+        this.#filterAddresses.clear();
       }
       this.history = [];
       this.messages = [{ role: 'bot', text: welcome }];
@@ -17666,7 +17855,7 @@ window.SKIX_PARTNER_CARDS = [
         }
       }
       if (no === 45 && ['prepaidCardConfirm', 'prepaidTransferSign', 'prepaidPaid', 'prepaidVirtualIssued',
-        'prepaidVirtualSent', 's7', 'prepaidReceiptSent'].includes(screen.id)) {
+        'prepaidVirtualSent', 's6', 's7', 'prepaidReceiptSent', 'prepaidPendingPayment', 'prepaidReceiptUnavailable', 'prepaidRestartReview'].includes(screen.id)) {
         const { prepaid, prepaidContract, prepaidPayment, prepaidPaymentDate } = this.context;
         const quote = screen.id === 's7';
         const confirmed = ['prepaidPaid', 'prepaidReceiptSent'].includes(screen.id) && prepaidPaymentDate;
@@ -17770,11 +17959,11 @@ window.SKIX_PARTNER_CARDS = [
         if (['terminationMixedStatus', 'returnMixedStatus'].includes(id)) {
           prepend(documentContracts.map(({ label, stage }) => ({ title: label, detail: terminationStageLabels[stage] })));
         } else if (['s2', 's3', 's4', 's6', 'terminationCombinedChannel', 'terminationInquiryChannel', 'terminationInquiryCombinedChannel',
-          'terminationInquirySent', 'returnCombinedChannel'].includes(id)) {
+          'terminationInquirySent', 'returnCombinedChannel', 'returnBeforeApplication'].includes(id)) {
           prepend([{ title: '대상 계약', detail: documentContracts.map(({ label }) => label).join(' · ') }]);
         }
       }
-      if (no === 26 && ['s3', 's4', 'mergeExistingBundle', 's5'].includes(id) && context.mergeMembers) {
+      if (no === 26 && ['s3', 's4', 'mergeExistingBundle', 'mergePaymentUnknown', 's5'].includes(id) && context.mergeMembers) {
         prepend([{ title: '통합 대상 계약', detail: context.mergeMembers },
           { title: '대표 계약', detail: context.representativeContract }]);
       }
@@ -17789,10 +17978,13 @@ window.SKIX_PARTNER_CARDS = [
           { title: '현재 묶인 계약', detail: auditFlows[27].groupMembers.join(' · ') }]);
       }
       if (no === 29 && ['s4', 'filterRegisteredAddress', 'filterAddressScope', 'filterChangedAddress', 'filterAddressOnly', 's5', 'filterAddressSaved',
-        'filterQuantityReview', 'filterOldAddress', 'filterRecoveryReview', 'filterUndeliveredReview'].includes(id)) {
+        'filterQuantityReview', 'filterOldAddress', 'filterRecoveryReview', 'filterUndeliveredReview', 'filterPreDispatch'].includes(id)) {
         prepend([{ title: '대상 계약', detail: context.filterContract },
-          { title: '등록 배송 주소', detail: context.filterRegisteredAddress },
-          { title: '새 배송 주소', detail: id === 'filterRecoveryReview' ? context.filterProposedAddress : null }]);
+          ['s5', 'filterAddressSaved'].includes(id) && context.filterPreviousAddress
+            ? { title: '이전 배송 주소', detail: context.filterPreviousAddress }
+            : { title: '등록 배송 주소', detail: context.filterRegisteredAddress },
+          { title: '새 배송 주소', detail: id === 'filterRecoveryReview' ? context.filterProposedAddress : null },
+          { title: '도착 예정일', detail: id === 'filterPreDispatch' ? dateLabel(offsetDate(estimateDateRange().today, 3)) : null }]);
       }
       if (no === 30 && ['s5', 's6', 'careAddress', 'careReschedule', 'careEarlier', 'careCallback', 'careStopNotice', 'careRequested',
         'careVisitMonth', 'careVisitMonthChange'].includes(id)) {
@@ -17827,7 +18019,10 @@ window.SKIX_PARTNER_CARDS = [
           const subset = ['접수번호', '접수제품', '방문 예정일', '방문 연락처'];
           prepend(this.visitItems(context.serviceVisit).filter(({ title }) => subset.includes(title)));
         }
-        if (id === 's6') message.items.push({ title: '연락 상태', detail: '담당 사업장 확인 필요' });
+        if (id === 's6') message.items.push(
+          { title: '요청 대상', detail: '담당 사업장 · 방문 매니저' },
+          { title: '연락 상태', detail: '담당 사업장 확인 필요' }
+        );
       }
       if (no === 36 && ['s3', 's4', 's5', 's6', 's7', 's8', 'returnInquiry', 'returnSettled', 'returnPendingPickup',
         'returnToday', 'returnUnavailable', 'returnNote'].includes(id) && context.returnContract) {
@@ -17844,6 +18039,7 @@ window.SKIX_PARTNER_CARDS = [
           { title: '현재 회수 요청일', detail: ['s3', 's4', 'returnInquiry', 'returnSettled', 'returnPendingPickup'].includes(id) ? undefined : currentDate },
           ...(id === 'returnNote' || id === 's8' ? [{ title: '선택한 희망 회수일', detail: context.date }] : []),
           ...(id === 's8' ? [{ title: '요청 항목', detail: '방문 담당자 전달' },
+            { title: '요청 대상', detail: '회수 담당 설치 매니저' },
             { title: '처리 상태', detail: '방문 담당자 확인 필요' }] : [])
         ]);
       }
@@ -17859,6 +18055,15 @@ window.SKIX_PARTNER_CARDS = [
             message.items.unshift(...context.confirmedCancellationOrder);
           }
           break;
+        case 42:
+          if (context.membershipContract && ['membershipTerminationArrears', 's6', 'membershipTerminationReview',
+            'membershipExpiry', 's7', 'membershipReplacementReview'].includes(id)) {
+            message.items.unshift(detail('멤버십 계약', context.membershipContract));
+          }
+          if (id === 'membershipTerminationReview' && context.membershipTerminationArrears) {
+            message.items.push(detail('확인된 계약 상태', '미납 확인 필요'));
+          }
+          break;
         case 40:
           if (context.withdrawal?.contract && ['cardWithdrawal', 'accountWithdrawal', 'withdrawalReason', 'withdrawalCardReason',
             'withdrawalAccountReason', 's7', 'withdrawalRefundPeriod', 'withdrawalRefundAmount', 'refundOwnership', 'refundAccount'].includes(id)) {
@@ -17868,20 +18073,28 @@ window.SKIX_PARTNER_CARDS = [
           }
           break;
         case 43:
-          if (this.isKnownSessionOwner() && context.giftDisplaySource && ['s4', 's5', 'digitalGiftChange', 'giftReceivedDate',
+          if (this.isKnownSessionOwner() && context.giftDisplaySource && ['s4', 's5', 'digitalGiftChange', 'giftPhysicalOpenedCheck', 'giftReceivedDate',
             'giftReview', 'giftLate', 'giftSupport', 'giftEvidence', 's7'].includes(id)) {
             const gift = auditFlows[43].screens[context.giftDisplaySource].items;
             message.items.unshift(...gift.filter(({ title }) => title === '혜택 종류' || title === '사은품'));
           }
           break;
         case 44:
-          if (context.installationProduct && ['s4', 's5', 's6', 'installationMultipleCustomers', 'valveChoice', 's7',
-            'valveBooked', 'installationNotice', 'E8'].includes(id)) {
-            const appointment = context.installationAppointment;
+          if (context.installationProduct && ['s4', 's5', 's6', 'installationApplicant', 'installationMoveDate',
+            'installationBookingReview', 'installationMultipleCustomers', 'valveChoice', 's7', 'valveBooked', 'installationNotice', 'E8'].includes(id)) {
+            const appointment = context.installationAppointment ?? context.installationVisitDraft;
             const items = [detail('재설치할 제품', receiptReason(context.installationProduct))];
-            if (appointment && ['s6', 'valveChoice', 's7', 'valveBooked', 'E8'].includes(id)) {
+            if (appointment && ['s6', 'installationBookingReview', 's7', 'valveBooked', 'E8'].includes(id)) {
               items.push(detail('방문 주소', appointment.address));
-              if (id === 'valveChoice') items.push(detail('방문 희망일', appointment.date), detail('방문 연락처', appointment.phone));
+              if (id === 'installationBookingReview') {
+                items.push(detail('방문 희망일', appointment.date), detail('방문 연락처', appointment.phone));
+                if (context.installationValve !== undefined) {
+                  items.push(detail('조리수 밸브', context.installationValve ? '함께 설치' : '설치 안 함'));
+                }
+              }
+            }
+            if (id === 's6' && context.installationApplicantPhone) {
+              items.push(detail('확인한 연락처', context.installationApplicantPhone));
             }
             message.items.unshift(...items.filter(({ detail: value }) => value));
           }
@@ -17955,6 +18168,8 @@ window.SKIX_PARTNER_CARDS = [
           if (key === '마케팅 활용 상태') return this.#consentSettings.marketing === false ? '미동의' : '동의';
           if (key === '영리성 수신 상태') return this.#consentSettings.commercial === false ? '미동의' : '동의';
         }
+        if (no === 48 && key === '일회성 납부 방법') return this.context.receiptOneTimeMethod ?? '선택 필요';
+        if (no === 48 && key === '일회성 발행번호') return this.context.receiptOneTimeNumber ?? '입력한 번호 확인 필요';
         if (this.scenario.no === 44) {
           if (key === '선택한 날짜') return this.context.date || dateLabel(offsetDate(estimateDateRange().today, 3));
           if (key === '마스킹된 번호') return this.context.installationAppointment?.phone || this.context.maskedPhone || maskNumber(demoPhone);
@@ -18626,6 +18841,7 @@ window.SKIX_PARTNER_CARDS = [
         return this.getState();
       }
       if (monthlyPaymentIntent.test(query) && this.publicScenarios.some(({ no }) => no === 1)) return this.start(1, query);
+      if (SKIXChat.screeningCallback(query) && this.publicScenarios.some(({ no }) => no === 33)) return this.start(33, query);
       const candidates = rankedScenarios(this.publicScenarios.filter(({ screens }) => screens[0]?.kind !== 'internal-only'), query);
       const first = candidates[0];
       const next = candidates[1];
@@ -18695,6 +18911,8 @@ window.SKIX_PARTNER_CARDS = [
         }
         if (input < today) return '오늘 이후 날짜를 입력해 주세요.';
       }
+      if (!error && this.scenario.no === 44 && field.label === '방문 연락처' && input
+        && !/^01[016789]\d{7,8}$/.test(input.replace(/\D/g, ''))) return '휴대폰 번호를 확인해 주세요.';
       if (!error && input && this.scenario.no === 7 && field.type === 'date') {
         const { today, until } = estimateDateRange();
         if (input < today || input > until) return '오늘부터 한 달 이내의 날짜를 입력해 주세요.';
@@ -18731,11 +18949,14 @@ window.SKIX_PARTNER_CARDS = [
       const dateOrder = this.screen.validate?.dateOrder ?? [];
       const giroMembers = this.scenario.no === 25 && this.screen.id === 'giroMergeContracts'
         ? ['첫 번째 계약', '두 번째 계약', '추가할 계약'] : [];
+      const mergeCount = this.scenario.no !== 26 ? undefined
+        : { mergeContracts: 'two', mergeAdditionalContracts: 'multiple' }[this.screen.id];
+      const additionalMergeKeys = mergeCount === 'multiple' ? mergeContractList(inputs['통합할 계약']).map(giroContractKey) : [];
       this.fields = this.fields.map((field) => {
         const input = inputs[field.label];
         let error = this.validateFieldValue(field.id, input, action.id);
         if (!error && allowed?.field === field.label
-          && !allowed.sources.some((name) => giroMembers.length ? giroContractKey(inputs[name]) === giroContractKey(input)
+          && !allowed.sources.some((name) => giroMembers.length || mergeCount ? giroContractKey(inputs[name]) === giroContractKey(input)
             : normalize(inputs[name]) === normalize(input))) {
           error = '입력하신 계약 중에서 대표 계약을 입력해 주세요.';
         }
@@ -18744,16 +18965,19 @@ window.SKIX_PARTNER_CARDS = [
           error = '이미 선택한 계약과 다른 계약을 입력해 주세요.';
         }
         const datePair = dateOrder.find(([earlier, later]) => earlier === field.label && inputs[later]);
-        if (!error && this.scenario.no === 26 && this.screen.id === 'mergeAdditionalContracts' && field.label === '대표 계약'
-          && !mergeContractList(inputs['통합할 계약']).some((contract) => normalize(contract) === normalize(input))) {
+        if (!error && mergeCount === 'multiple' && field.label === '대표 계약' && !additionalMergeKeys.includes(giroContractKey(input))) {
           error = '입력하신 계약 중에서 대표 계약을 입력해 주세요.';
+        }
+        if (!error && mergeCount === 'multiple' && field.label === '통합할 계약'
+          && (additionalMergeKeys.length < 3 || new Set(additionalMergeKeys).size !== additionalMergeKeys.length)) {
+          error = '서로 다른 계약을 세 건 이상 입력해 주세요.';
         }
         if (!error && input && datePair && (datePair[2] ? input > inputs[datePair[1]] : input >= inputs[datePair[1]])) {
           error = datePair[2] ? `${datePair[0]}은 ${datePair[1]}과 같거나 그보다 앞서야 해요.`
             : `${datePair[0]}은 ${datePair[1]}보다 앞선 날짜를 입력해 주세요.`;
         }
-        if (!error && [25, 26].includes(this.scenario.no) && field.label === '두 번째 계약'
-          && normalize(input) === normalize(inputs['첫 번째 계약'])) {
+        if (!error && field.label === '두 번째 계약' && mergeCount === 'two'
+          && giroContractKey(input) === giroContractKey(inputs['첫 번째 계약'])) {
           error = '첫 번째 계약과 다른 계약을 입력해 주세요.';
         }
         return { ...field, value: field.readonly ? field.value : undefined, error };
@@ -18840,7 +19064,9 @@ window.SKIX_PARTNER_CARDS = [
         if (['receiptContractLookup', 'receiptPeriod'].includes(screen)) {
           this.context.cardReceiptTransaction = undefined;
           this.context.receiptRecipient = undefined;
+          this.context.cardSlipHandoff = undefined;
         }
+        if (screen === 'receiptPeriod') this.context.cardReceiptPeriod = values.시작일 + ' ~ ' + values.종료일;
         if (screen === '$receiptPicker' && card?.kind === 'payment-record') {
           this.context.cardReceiptTransaction = card.receiptItems;
         }
@@ -18940,12 +19166,25 @@ window.SKIX_PARTNER_CARDS = [
         if (screen === 's2') this.context.installationProduct = values['제품명 또는 모델명'];
         if (screen === 's5') {
           this.context.installationMoveDate = undefined;
+          this.context.installationAfterMove = label === '이사 후 설치 환경 확인';
+          this.context.installationValve = undefined;
+          this.context.installationVisitDraft = undefined;
           this.context.installationAppointment = undefined;
+        }
+        if (screen === 'installationApplicant' && values['휴대폰 번호'] && values.주소) {
+          this.context.installationApplicantPhone = maskNumber(values['휴대폰 번호']);
+          this.context.installationApplicantAddress = customerAddressDistrict(values.주소);
+        }
+        if (screen === 'valveChoice' && label.startsWith('조리수 밸브')) {
+          this.context.installationValve = label === '조리수 밸브 함께 설치';
         }
         if (screen === 'installationMoveDate') this.context.installationMoveDate = values['이사 예정일'];
         if (screen === 's6' && values['희망 날짜']) {
-          this.context.installationAppointment = { date: dateLabel(values['희망 날짜']),
-            phone: maskNumber(values['휴대폰 번호']), address: customerAddressDistrict(values.주소) };
+          this.context.installationVisitDraft = {
+            date: dateLabel(values['희망 날짜']),
+            phone: values['방문 연락처'] ? maskNumber(values['방문 연락처']) : this.context.installationApplicantPhone,
+            address: this.context.installationApplicantAddress
+          };
         }
       }
       if (no === 46) {
@@ -19026,12 +19265,13 @@ window.SKIX_PARTNER_CARDS = [
       }
       if (no === 25 && screen === 'giroEvidence' && label !== '뒤로') this.context.giroEvidence = label;
       if (no === 26 && ['mergeContracts', 'mergeAdditionalContracts'].includes(screen)) {
+        this.context.mergeSelectionScreen = screen;
         this.context.representativeContract = paymentContractDisplay(values['대표 계약']);
         const contracts = screen === 'mergeContracts' ? [values['첫 번째 계약'], values['두 번째 계약']]
           : mergeContractList(values['통합할 계약']);
         this.context.mergeMembers = contracts.map(paymentContractDisplay).join(' · ');
         this.context.mergePaymentCandidates = contracts.map((contract) => ({
-          label: paymentContractDisplay(contract), product: paymentGroupProducts.get(giroContractKey(contract))
+          key: giroContractKey(contract), label: paymentContractDisplay(contract), product: paymentGroupProducts.get(giroContractKey(contract))
         }));
       }
       if (no === 26 && screen === 'mergePaymentEditScope' && actionId.startsWith('merge-payment-edit:')) {
@@ -19048,15 +19288,35 @@ window.SKIX_PARTNER_CARDS = [
       if (no === 27 && screen === 'splitSelection') this.context.splitSelectedContract = values['분리할 계약'];
       if (no === 29) {
         if (screen === 'filterLookup') {
-          this.context.filterContract = paymentContractDisplay(values['계약 또는 제품명']);
-          this.context.filterRegisteredAddress = neighborhood(values.주소);
+          const contract = values['계약 또는 제품명'];
+          this.context.filterContract = paymentContractDisplay(contract);
+          this.context.filterContractKey = giroContractKey(contract);
+          this.context.filterRegisteredAddress = neighborhood(this.#filterAddresses.get(this.context.filterContractKey)?.delivery ?? values.주소);
+          this.context.filterAddressDraft = undefined;
           this.context.filterProposedAddress = undefined;
+          this.context.filterPreviousAddress = undefined;
         }
         if (['filterChangedAddress', 'filterAddressOnly'].includes(screen) && values.주소) {
+          this.context.filterAddressDraft = values.주소;
           this.context.filterProposedAddress = neighborhood(values.주소);
         }
-        if (screen === 'filterIssue' || screen === 's4' && label === '기존 주소로 재발송'
-          || screen === 'filterOldAddress' && label === '등록 배송지 유지') this.context.filterProposedAddress = undefined;
+        if (screen === 'filterIssue' || screen === 's4' && label === '기존 주소 사용'
+          || screen === 'filterOldAddress' && label === '등록 배송지 유지') {
+          this.context.filterAddressDraft = undefined;
+          this.context.filterProposedAddress = undefined;
+          this.context.filterPreviousAddress = undefined;
+        }
+        const approved = screen === 'filterAddressOnly' && label === '주소 변경'
+          || screen === 'filterRecoveryReview' && label === '회수·재발송 요청';
+        if (approved && this.context.filterAddressDraft && this.isKnownSessionOwner()) {
+          const key = this.context.filterContractKey;
+          const delivery = this.context.filterAddressDraft;
+          const use = screen === 'filterAddressOnly' ? delivery : this.#filterAddresses.get(key)?.use;
+          this.#filterAddresses.set(key, { delivery, use });
+          this.context.filterPreviousAddress = this.context.filterRegisteredAddress;
+          this.context.filterRegisteredAddress = this.context.filterProposedAddress;
+          this.context.filterAddressDraft = undefined;
+        }
       }
       if (no === 30 && screen === 'careLookup') {
         this.context.careContract = paymentContractDisplay(values['계약 또는 제품명']);
@@ -19084,6 +19344,11 @@ window.SKIX_PARTNER_CARDS = [
         this.context.returnSameDay = /^SK-261125-037$/i.test(contract);
         this.context.date = undefined;
         this.context.dateIso = undefined;
+      }
+      if (no === 42 && ['membershipLookup', 'extensionLookup', 'terminationLookup', 'replacementLookup'].includes(screen)
+        && values['계약 또는 제품명']) {
+        this.context.membershipContract = paymentContractDisplay(values['계약 또는 제품명']);
+        this.context.membershipTerminationArrears = /^SK-261125-043$/i.test(values['계약 또는 제품명']);
       }
       if (no === 42 && screen === 's6' && values['해약 희망일']) {
         const date = values['해약 희망일'];
@@ -19145,6 +19410,13 @@ window.SKIX_PARTNER_CARDS = [
       }
       if (no === 48) {
         if (values['계약 또는 제품명']) this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
+        if (screen === 'receiptOneTimeMethods') {
+          this.context.receiptOneTimeMethod = label;
+          this.context.receiptOneTimeNumber = undefined;
+        }
+        if (screen === 'receiptOneTimeNumber' && values['발행용 휴대폰 번호']) {
+          this.context.receiptOneTimeNumber = maskNumber(values['발행용 휴대폰 번호']);
+        }
         if (screen === 'receiptLookup') {
           const contract = values['계약 또는 제품명'];
           this.context.receiptSettingKey = /^SK-261125-048$/i.test(contract) ? 'SK-261125-048' : undefined;
@@ -19495,9 +19767,34 @@ window.SKIX_PARTNER_CARDS = [
           const items = no >= 18 && screen === '$handoff'
             ? this.screen.items.filter(({ title }) => title !== '운영시간 안내')
             : [{ title: '상담 분류', detail: this.scenario.displayTitle || this.scenario.title }];
+          if (no === 21 && screen === 's3') {
+            items.push(...(this.context.terminationDocumentContracts ?? []).map(({ label: detail }) => ({ title: '대상 계약', detail })),
+              { title: '상담 사유', detail: '제품 회수 완료 · 해약 확정 여부 다음 날 재확인' });
+          }
+          if (no === 23 && screen !== '$handoff' && this.context.cardSlipHandoff) items.push(...this.context.cardSlipHandoff);
           if (no === 25 && screen !== '$handoff' && this.context.giroEvidence) items.push({ title: '증빙 발행 요청', detail: this.context.giroEvidence });
-          if (no === 39 && ['payment20PayReview', 'payment20ChangeReview'].includes(screen)) {
+          if (no === 30 && screen === 'careRequested' && this.context.careContract) {
+            items.push({ title: '대상 계약', detail: this.context.careContract }, ...this.screen.items);
+          }
+          if (no === 34 && screen === 's6') {
+            const appointment = this.context.installationAppointment;
+            if (appointment) {
+              items.push({ title: '대상 접수', detail: 'ES-261125-044' }, { title: '방문 희망일', detail: appointment.date });
+            } else if (this.context.serviceVisit) {
+              items.push(...this.visitItems(this.context.serviceVisit).filter(({ title }) => ['접수번호', '방문 예정일'].includes(title)));
+            }
+            items.push({ title: '요청 대상', detail: '담당 사업장 · 방문 매니저' });
+          }
+          if (no === 36 && screen === 's8' && this.context.returnContract) {
+            items.push({ title: '대상 계약', detail: this.context.returnContract }, { title: '요청 대상', detail: '회수 담당 설치 매니저' });
+            if (this.context.date) items.push({ title: '선택한 희망 회수일', detail: this.context.date });
+          }
+          if (no === 39 && ['payment20PayReview', 'payment20ChangeReview', 'duplicateDepositReview'].includes(screen)) {
             items.push(...this.screen.items);
+          }
+          if (no === 42 && screen === 'membershipReplacementReview') {
+            items.push(...this.screen.items);
+            if (this.context.membershipContract) items.push({ title: '멤버십 계약', detail: this.context.membershipContract });
           }
           if (counselorIsAvailable()) {
             this.synthetic('상담사가 문의 내용을 확인할 수 있도록 채팅 상담 연결을 요청하시겠어요?', {
@@ -19523,7 +19820,9 @@ window.SKIX_PARTNER_CARDS = [
             break;
           }
           this.synthetic('채팅 상담 연결 요청을 확인했어요. 실제 상담사 연결은 운영 환경에서 진행돼요.', {
-            id: '$chatHandoffReview', kind: 'result', actions: [['다른 문의', '$menu'], ['상담 종료', '$finish']]
+            id: '$chatHandoffReview', kind: 'result',
+            items: no === 23 ? this.context.cardSlipHandoff ?? [] : [],
+            actions: [['다른 문의', '$menu'], ['상담 종료', '$finish']]
           });
           break;
         case '$callbackIntake':
@@ -19532,7 +19831,10 @@ window.SKIX_PARTNER_CARDS = [
         case '$callbackReview':
           this.synthetic('전화 상담 요청 내용을 확인했어요. 실제 예약 등록은 운영 환경에서 진행돼요.', {
             id: '$callbackReview', kind: 'result',
-            items: no >= 18 ? [{ title: '전화 예약 연락처', detail: maskNumber(values['휴대폰 번호']) }] : [],
+            items: no >= 18 ? [
+              ...(no === 23 ? this.context.cardSlipHandoff ?? [] : []),
+              { title: '전화 예약 연락처', detail: maskNumber(values['휴대폰 번호']) }
+            ] : [],
             actions: [['다른 문의', '$menu'], ['상담 종료', '$finish']]
           });
           break;
@@ -20065,21 +20367,20 @@ window.SKIX_PARTNER_CARDS = [
           this.context.terminationDocumentContracts = undefined;
           this.context.terminationDocumentRequest = undefined;
           this.context.documentFormat = undefined;
-          if (!this.context.phoneVerified || !this.isKnownSessionOwner() || !contracts.length || contracts.some((contract) => !contract?.[no])) {
+          if (!this.context.phoneVerified || !this.isKnownSessionOwner() || !contracts.length || contracts.includes(undefined)) {
             this.execute(inquiry ? 'terminationContractUnknown' : 'returnContractUnknown');
             break;
           }
-          const selection = contracts.map((contract) => ({ label: contract.label, stage: contract[no] }));
-          this.context.terminationDocumentContracts = selection;
-          const stages = new Set(selection.map(({ stage }) => stage));
+          this.context.terminationDocumentContracts = contracts;
+          const stages = new Set(contracts.map(({ stage }) => inquiry && stage !== 'inquiry' ? 'calculated' : stage));
           if (stages.size > 1) {
             this.execute(inquiry ? 'terminationMixedStatus' : 'returnMixedStatus');
             break;
           }
-          const [{ stage }] = selection;
-          const multiple = selection.length > 1;
+          const [stage] = stages;
+          const multiple = contracts.length > 1;
           const next = {
-            inquiry: 's3', calculated: multiple ? 'terminationCombinedChannel' : 's4',
+            inquiry: inquiry ? 's3' : 'returnBeforeApplication', calculated: multiple ? 'terminationCombinedChannel' : 's4',
             finalized: multiple ? 'returnCombinedChannel' : 's2', returned: 's3', awaitingReturn: 's4'
           }[stage];
           this.execute(next);
@@ -20101,6 +20402,25 @@ window.SKIX_PARTNER_CARDS = [
           this.execute('s4');
           break;
         }
+        case '$lookupCardReceipt':
+          this.execute(this.isKnownSessionOwner() && sampleTransaction.issuedOn >= values.시작일 && sampleTransaction.issuedOn <= values.종료일
+            ? '$receiptPicker' : 's5');
+          break;
+        case '$lookupFilterContract': {
+          const storedUseAddress = this.#filterAddresses.get(this.context.filterContractKey)?.use;
+          if (!this.isKnownSessionOwner()) {
+            this.execute('filterContractNotFound');
+          } else if (!storedUseAddress) {
+            this.execute('filterLookupStatus');
+          } else {
+            const entered = normalize(values.주소);
+            const locality = neighborhood(storedUseAddress);
+            const matches = entered === normalize(storedUseAddress)
+              || /[읍면동리]$/.test(locality) && entered === normalize(locality);
+            this.execute(matches ? 'filterIssue' : 'filterContractNotFound');
+          }
+          break;
+        }
         case '$receiptPicker':
           if (no === 23 && this.context.phoneVerified) {
             this.synthetic('발급할 서류의 카드 결제 내역을 선택해 주세요.', { id: '$receiptPicker' });
@@ -20117,17 +20437,17 @@ window.SKIX_PARTNER_CARDS = [
           this.context.channel = label;
           this.form('상담사에게 전달할 수신처를 입력해 주세요.', [
             label === '이메일' ? 'email' : label === '팩스' ? 'fax' : 'phone'
-          ], '$slipHandoff', '상담 요청');
+          ], '$slipHandoff', '수신처 확인', { advanceOnSubmit: true });
           break;
         case '$slipHandoff':
-          this.synthetic('담당 상담사가 이지페이에서 카드매출전표를 확인해 드려요. 수신처를 확인한 뒤 상담을 요청해 주세요.', {
-            id: '$cardSlipReview', kind: 'handoff', actions: [['상담사 연결', '$handoff'], ['서류 종류 다시 선택', 's2'], ['다른 문의', '$menu']],
-            items: [
-              ...(this.context.cardReceiptTransaction ?? []),
-              { title: '수신 방법', detail: this.context.channel },
-              { title: '수신처', detail: this.context.receiptRecipient }
-            ]
-          });
+          this.context.cardSlipHandoff = [
+            ...(this.context.cardReceiptTransaction ?? []),
+            { title: '요청 문서', detail: '카드매출전표 · 이지페이 확인' },
+            { title: '조회 기간', detail: this.context.cardReceiptPeriod },
+            { title: '수신 방법', detail: this.context.channel },
+            { title: '수신처', detail: this.context.receiptRecipient }
+          ];
+          this.execute('$handoff');
           break;
         case '$companyDocumentIssueWindow': {
           const cutoff = auditFlows[37].issueCutoffs[this.context.document];
@@ -20157,6 +20477,29 @@ window.SKIX_PARTNER_CARDS = [
           this.synthetic('가상계좌 발급 이력을 확인했어요. 등록된 번호로 확인서를 받으시겠어요?', {
             actions: [['등록된 번호로 받기', 's6'], ['발급 이력 없음 체험', 's7']]
           });
+          break;
+        case '$lookupPaymentGroup': {
+          const records = (this.context.mergePaymentCandidates ?? []).map(({ key }) => paymentGroupFixtures.get(key));
+          this.context.mergePaymentRecords = records;
+          if (!this.isKnownSessionOwner() || !records.length || records.includes(undefined)) this.execute('mergeUnknownContracts');
+          else if (records.some(({ giro }) => giro)) this.execute('E7');
+          else if (records.some(({ attemptedToday }) => attemptedToday)) this.execute('s3');
+          else this.execute('$reviewMergePayment');
+          break;
+        }
+        case '$reviewMergePayment': {
+          const records = this.context.mergePaymentRecords;
+          if (!records?.length || records.some(({ instrument, paymentDetails }) => !instrument || this.#editedPaymentMethods[paymentDetails])) {
+            this.execute('mergePaymentUnknown');
+          } else if (screen !== 'mergeExistingScope' && records.some(({ existingGroup }) => existingGroup)) {
+            this.execute('mergeExistingBundle');
+          } else {
+            this.execute(records.every(({ instrument }) => instrument === records[0].instrument) ? 's5' : 's4');
+          }
+          break;
+        }
+        case '$retryPaymentGroup':
+          this.execute(this.context.mergeSelectionScreen ?? 's2');
           break;
         case '$representative':
           this.form('통합할 계약과 대표 계약을 입력해 주세요.', [
@@ -20216,6 +20559,19 @@ window.SKIX_PARTNER_CARDS = [
           this.execute(/필립스|커피|에스프레소/i.test(product) ? 's5' : /삼성/.test(product) ? 's6' : /온수|보일러|경동|가스레인지/.test(product) ? 's2' : 's7');
           break;
         }
+        case '$providerTextReview':
+          if (!this.#sessionIdentity) {
+            this.execute('providerTextUnavailable');
+          } else {
+            this.applyVerifiedIdentity();
+            this.context.receiptRecipient = this.context.maskedPhone;
+            this.synthetic('이 대화에서 확인한 휴대폰으로 경동나비엔 고객센터 연락처를 받을까요?', {
+              id: '$providerTextConfirm',
+              items: [{ title: '받는 번호', detail: this.context.maskedPhone }],
+              actions: [['문자 발송 요청', 's4'], ['문자 필요 없음', '$finish']]
+            });
+          }
+          break;
         case '$registerMembershipOptOut':
           if (this.#membershipOptOut || membershipOptOutDeadlinePassed()) {
             this.execute(this.#membershipOptOut ? 'optOutStatus' : 'optOutDeadline');
@@ -20226,6 +20582,16 @@ window.SKIX_PARTNER_CARDS = [
           break;
         case '$installationResult':
           this.execute(this.context.installationKind === '타공 크기·호스' ? 's3' : 's4');
+          break;
+        case '$installationDateIntake':
+          this.execute(this.context.installationAfterMove && !this.context.installationMoveDate ? 'installationMoveDate' : 's6');
+          break;
+        case '$completeInstallationRequest':
+          if (this.context.installationVisitDraft?.date && this.context.installationVisitDraft?.phone
+            && this.context.installationVisitDraft?.address) {
+            this.context.installationAppointment = this.context.installationVisitDraft;
+            this.execute(this.context.installationValve ? 'valveBooked' : 's7');
+          }
           break;
         case '$usePriorReinstallLookup':
           this.execute(this.context.priorReinstallProduct && this.context.phoneVerified ? 'priorReinstallProduct' : 'customMoveProduct');

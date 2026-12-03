@@ -30,6 +30,8 @@
     detail("발행일", "2026년 11월 25일"), detail("거래 상태", "승인"),
     detail("승인번호", "••••1234"), detail("결제액", "29,900원")
   ];
+  const oneTimeReceiptContract = detail("대상 계약", "SK-••••-5065");
+  const refundRegistrationTiming = detail("등록 시각 기준", "목요일 정오~월요일 정오 등록분 화요일 · 월요일 정오~목요일 정오 등록분 금요일");
   const confirmOrder = (product, orderNumber, state, next, back = "orderSelect") => ({
     ...choice(back === "orderSelect" ? "조회된 주문이 취소하려는 주문과 일치하는지 확인해 주세요."
       : "조회된 주문이 문의하신 주문과 일치하는지 확인해 주세요.", [["이 주문이 맞아요", next], ["다른 주문 선택", back]]),
@@ -229,9 +231,9 @@
           items: [arrearsCaseContract, ...arrearsCaseDay.items, ...(seoulDay >= 20 ? [detail("미납 금액", "상담사 확인 필요")] : [])],
           actions: seoulDay >= 20 ? [["미납요금 납부", "payment20PayReview"], ["결제정보 변경", "payment20ChangeReview"], ["다른 계약 확인", "s2"]] : [["다른 계약 확인", "s2"]]
         },
-        payment20PayReview: { ...handoff("선택하신 계약의 미납 금액과 납부 방법을 확인하려면 상담사에게 문의해 주세요.", arrearsCaseActions),
+        payment20PayReview: { ...handoff("이 계약의 미납 금액과 등록 수단을 확인한 뒤 납부할 수 있어요. 등록·신규 계좌나 카드, 기발급·신규 가상계좌 중 적용되는 수단은 상담사가 확인해요.", arrearsCaseActions),
           items: [arrearsCaseContract, detail("확인할 내용", "미납 금액 및 납부 방법")] },
-        payment20ChangeReview: { ...handoff("선택하신 계약의 결제정보를 바꾸려면 상담사에게 변경 가능 여부를 확인해 주세요.", arrearsCaseActions),
+        payment20ChangeReview: { ...handoff("이 계약의 결제정보를 바꾸려면 등록된 결제수단과 변경 가능 여부를 상담에서 먼저 확인해 주세요.", arrearsCaseActions),
           items: [arrearsCaseContract, detail("확인할 내용", "결제정보 변경")] },
         s8: { actions: [["가상계좌 입금 처리 확인", "depositConditions"], ["환불 등록·이력 문의", "@47"], ["상담 요청", "$handoff"]] },
         contractClosed: result("이 계약은 종료됐어요. 종료일 이후 정기 구독료는 청구되지 않아요.", [
@@ -254,9 +256,12 @@
         duplicateDepositPeriod: choice("조회된 중복 입금 내역 중 확인할 월을 선택해 주세요.", [
           ["2026년 11월 중복 입금 선택", "duplicateDepositReview"], ["다른 납부 월 확인 요청", "$handoff"]
         ]),
-        duplicateDepositReview: result("선택한 납부 월에 아래 금액이 중복 입금됐어요. 환불은 계약자 명의 계좌로 받을 수 있어요.", [
-          detail("중복 입금 대상 월", "2026년 11월"), detail("중복 입금액", "29,900원"), detail("환불 사유", "이중 납부")
-        ], [["환불 상담 요청", "$handoff"], ["다음 달 구독료에 반영 요청", "depositCarryDecision"], ["다른 문의", "$menu"]]),
+        duplicateDepositReview: result("선택한 납부 월에 아래 금액이 중복 입금됐어요. 환불을 접수할 때 계약자 명의 통장과 은행·계좌번호를 확인해요.", [
+          detail("대상 계약", "SK-••••-5044"), detail("환불 회차", "2026년 11월 매출분"),
+          detail("중복 입금 대상 월", "2026년 11월"), detail("중복 입금액", "29,900원"), detail("환불 사유", "이중 납부"),
+          detail("환불 계좌", "계약자 명의 계좌 확인 필요"),
+          detail("정기 환불 기준", "전주 목요일 정오~이번 주 월요일 정오 등록분은 화요일, 이번 주 월요일 정오~목요일 정오 등록분은 금요일에 지급돼요.")
+        ], [["환불 계좌 확인 상담", "$handoff"], ["다음 달 구독료에 반영 요청", "depositCarryDecision"], ["다른 문의", "$menu"]]),
         depositReturn: result("해약이 진행 중이에요. 제품 회수가 완료된 뒤 하루가 지나면 이중 결제 여부를 확인할 수 있어요.")
       }
     },
@@ -336,11 +341,11 @@
         s2: {
           message: "선택하신 조리기기의 AS 상담과 접수는 경동나비엔 고객센터에서 도와드려요. 고객센터 연락처를 문자로 받으시겠어요?",
           items: [detail("서비스 담당 업체", "경동나비엔"), detail("고객센터", "1588-1144")],
-          actions: [["문자로 받기", "$delivery"], ["문자 필요 없음", "$finish"]],
+          actions: [["문자로 받기", "$providerTextReview"], ["문자 필요 없음", "$finish"]],
           links: [{ label: "경동나비엔 서비스 안내", href: "https://next.kdnavien.co.kr/ko/service" }]
         },
         s4: {
-          message: "경동나비엔 고객센터 연락처를 문자로 받을 번호를 확인했어요.",
+          message: "경동나비엔 고객센터 연락처의 문자 발송 요청 내용을 확인했어요. 실제 발송은 운영 환경에서 진행돼요.",
           items: [detail("서비스 담당 업체", "경동나비엔"), detail("안내 연락처", "1588-1144"),
             detail("받는 방법", "SMS"), detail("받는 번호", "[마스킹된 수신처]"), detail("처리 상태", "발송 요청 내용 확인")]
         },
@@ -357,6 +362,12 @@
         s7: {
           message: "이 모델은 SK매직 서비스 상담에서 담당 업체와 접수 가능 여부를 확인해 드려요.",
           actions: [["서비스 접수 확인", "@12"], ["상담사 연결", "$handoff"]]
+        },
+        providerTextUnavailable: {
+          ...choice("이 웹 채팅에서는 기기의 전화번호를 바로 확인할 수 없어요. 문자를 받으려면 먼저 휴대폰을 확인해 주세요. 경동나비엔 고객센터 번호는 1588-1144예요.", [
+            ["휴대폰 확인", "$auditSms"], ["전화번호만 확인", "$finish"]
+          ]),
+          auth: { success: "$providerTextReview" }
         }
       }
     },
@@ -374,7 +385,7 @@
         replacementAuth: byPass("replacementEligibility", "s2"),
         renewalLookup: resolved("s2", [knownProduct("s3"), contractCase("membershipExpiry", "042"), contractCase("renewalArrears", "043")]),
         extensionEligibility: resolved("s2", [knownProduct("E7"), contractCase("membershipExpiry", "042"), contractCase("renewalArrears", "043")]),
-        terminationEligibility: resolved("s2", [knownProduct("s6"), contractCase("membershipExpiry", "042"), contractCase("renewalArrears", "043")]),
+        terminationEligibility: resolved("s2", [knownProduct("s6"), contractCase("s6", "042"), contractCase("membershipTerminationArrears", "043")]),
         replacementEligibility: resolved("s2", [knownProduct("s7"), contractCase("s7", "042"), contractCase("renewalArrears", "043")]),
         membershipExpiry: result("최초 설치일부터 멤버십 연장이 가능한 7년이 지나면 최종 만료돼요.", [
           detail("갱신 상태", "최종 만료 예정")
@@ -417,9 +428,12 @@
         optOutStatus: result("자동연장 거부 요청이 등록된 계약이에요.", [
           membershipExpiry, detail("자동연장", "제외")
         ]),
+        membershipTerminationArrears: result("갱신 시점의 미납 확인이 필요한 계약이에요. 납입할 금액이 있으면 처리 전에 납부 여부를 확인해요.", [
+          detail("확인된 계약 상태", "미납 확인 필요")
+        ], [["해약 희망일·사유 입력", "s6"], ["미납요금 확인", "@5"], ["여기서 마치기", "$finish"]]),
         s6: {
           advanceOnSubmit: true,
-          ...input("멤버십 해약 희망일과 해약 사유를 입력해 주세요. 해약일에 따라 정산액이 달라질 수 있어요.", [
+          ...input("멤버십 만료 2개월 전 자동 갱신을 알림톡으로 안내해요. 자동 갱신을 원하지 않으면 만료월 전에 요청할 수 있어요. 해약을 원하시면 희망일과 사유를 알려 주세요.", [
             { label: "해약 희망일", type: "date", placeholder: "YYYY-MM-DD" },
             { label: "해약 사유", type: "text", placeholder: "해약을 원하시는 이유", sample: "서비스 이용 계획 변경" }
           ], "해약 상담 내용 확인", "membershipTerminationReview")
@@ -430,7 +444,11 @@
           ]),
           items: [detail("해약 희망일", "[선택한 날짜]"), detail("해약 사유", "[멤버십 해약 사유]"), detail("납입 예정금액", "상담 확인 필요")]
         },
-        s7: { addActions: [["교체 구독 상담 요청", "$handoff"]] }
+        s7: { message: "우대 구독이 가능한지 관할 지국의 담당 매니저가 확인해요. 교체 구독 상담을 요청하시겠어요?",
+          items: [detail("요청 대상", "관할 지국 · 담당 MC")],
+          actions: [["교체 구독 상담 요청", "membershipReplacementReview"], ["여기서 마치기", "$finish"]] },
+        membershipReplacementReview: { ...handoff("관할 지국의 담당 매니저에게 전달할 상담 요청을 확인했어요. 실제 이관은 운영 환경에서 진행돼요."),
+          items: [detail("요청 목적", "최종 만료 후 우대 구독"), detail("요청 대상", "관할 지국 · 담당 MC")] }
       }
     },
     43: {
@@ -457,7 +475,15 @@
           ["계약 다시 확인", "s1"], ["판매 부서 확인 요청", "$handoff"]
         ]),
         giftChangeCases: resolved("giftUnconfirmed", [contractCase("s2", "000"), contractCase("s7", "043"),
-          contractCase("digitalGiftChange", "061"), contractCase("giftReview", "062"), knownGift("digitalGiftChange")]),
+          contractCase("digitalGiftChange", "061"), contractCase("giftPhysicalChange", "062"), knownGift("digitalGiftChange")]),
+        giftPhysicalChange: resolved("giftPhysicalOpenedCheck", [{
+          target: "giftReview", fields: ["$choice"],
+          match: "^(?:실물 사은품|포인트·네이버페이|아직 개봉하거나 사용하지 않았어요)$",
+          patterns: { "$choice": "^아직 개봉하거나 사용하지 않았어요$" }
+        }]),
+        giftPhysicalOpenedCheck: choice("조회하신 혜택은 실물 사은품이에요. 받으신 사은품을 개봉하거나 사용하셨나요?", [
+          ["개봉 또는 사용했어요", "s5"], ["아직 개봉하거나 사용하지 않았어요", "giftReview"]
+        ]),
         giftSupportCases: resolved("giftUnconfirmed", [contractCase("s2", "000"), contractCase("s7", "043"),
           contractCase("digitalGiftChange", "061"), contractCase("giftEvidence", "062"), knownGift("digitalGiftChange")]),
         giftSellerCases: resolved("giftUnconfirmed", giftServiceCases("s7")),
@@ -519,7 +545,7 @@
         },
         s5: {
           message: "서비스매니저가 방문해 설치 가능 여부를 확인해요. 현장에서 설치가 어려워 접수를 취소해도 출장료가 발생할 수 있어요. 계약 주소도 바꾸시려면 ‘보유 제품으로 재설치 접수’를 선택해 주세요.",
-          actions: [["재설치 방문 접수", "s6"], ["이사 후 설치 환경 확인", "installationMoveDate"],
+          actions: [["재설치 방문 접수", "installationApplicant"], ["이사 후 설치 환경 확인", "installationApplicant"],
             ["보유 제품으로 재설치 접수", "@9"], ["안내만 받기", "$finish"]]
         },
         installationMoveDate: { ...input("이사 예정일을 입력해 주세요. 이사일 다음 영업일부터 현장 방문을 요청할 수 있어요.", [
@@ -534,15 +560,14 @@
         countertopGuide: result("싱크대 상판의 재질과 설치할 제품에 따라 타공할 수 있는지 확인이 필요해요. 모델을 알려 주시면 상담사가 확인할 내용을 안내해 드려요.", [], [
           ["타공 크기·호스 안내", "s3"], ["상담사 연결", "$handoff"], ["다른 문의", "$menu"]
         ]),
-        s6: {
-          message: "성함과 재설치 주소, 방문 희망일, 당일 연락받을 번호를 차례로 입력해 주세요. 계약에 따라 방문 비용이 달라질 수 있어요.",
-          items: [],
-          fields: ["name", "address", "date", "phone"], actions: [["재설치 방문 요청", "installationCustomerCheck"], ["뒤로", "s5"]]
+        installationApplicant: {
+          ...lookup("서비스를 받으실 분의 정보와 재설치 주소를 먼저 확인할게요.", ["name", "address", "phone"], "설치 고객 확인", "installationCustomerCheck"),
+          actions: [["설치 고객 확인", "installationCustomerCheck"], ["뒤로", "s5"]]
         },
         installationCustomerCheck: resolved("installationEquipmentCheck", [{ target: "installationMultipleCustomers",
           fields: ["휴대폰 번호"], match: "^01000000009$" }]),
         installationMultipleCustomers: choice("이 번호로는 대상 계약을 하나로 특정하기 어려워요. 계약 주소도 바꾸거나 보유 제품을 접수하려면 본인 확인 후 대상 제품을 찾아주세요.", [
-          ["등록 고객 확인", "installationCustomerAuth"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["연락처 다시 입력", "s6"]
+          ["등록 고객 확인", "installationCustomerAuth"], ["설치 환경 확인으로 계속", "installationEquipmentCheck"], ["연락처 다시 입력", "installationApplicant"]
         ]),
         installationCustomerAuth: {
           ...choice("서비스받으실 분의 등록 휴대폰을 확인할게요.", [["휴대폰 확인", "$auditSms"]]),
@@ -559,12 +584,12 @@
         ]),
         installationCustomerMismatch: {
           ...handoff("인증한 성함과 휴대폰 번호로 등록된 고객을 확인하지 못했어요. 서비스받으실 분의 등록 정보를 다시 확인해 주세요.", [
-            ["등록 정보 다시 확인", "$retrySmsApplicant"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+            ["등록 정보 다시 확인", "$retrySmsApplicant"], ["설치 환경 확인으로 계속", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
           ]),
           retryApplicant: "installationCustomerAuth"
         },
         installationAddressMismatch: handoff("입력하신 주소와 일치하는 등록 제품을 찾지 못했어요. 제품을 사용하시던 주소를 다시 확인해 주세요.", [
-          ["등록 주소 다시 입력", "installationRegisteredAddress"], ["설치 환경 확인 방문 요청", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
+          ["등록 주소 다시 입력", "installationRegisteredAddress"], ["설치 환경 확인으로 계속", "installationEquipmentCheck"], ["등록 정보 상담", "$handoff"]
         ]),
         installationWaterCustomer: result("주소와 일치하는 보유 제품을 찾았어요. 재설치할 제품을 선택해 주세요.", [
           detail("등록 고객", "김○○"), detail("사용 주소", "서울 영등포구 문래동"), detail("연락처", "010-••••-0009"),
@@ -574,21 +599,32 @@
           detail("등록 고객", "김○○"), detail("사용 주소", "서울 영등포구 신길동"), detail("연락처", "010-••••-0009"),
           detail("보유 제품", "식기세척기 · DWA-2000")
         ], [["식기세척기 재설치 선택", "@9"], ["다른 주소 확인", "installationRegisteredAddress"]]),
-        installationEquipmentCheck: resolved("s7", [
+        installationEquipmentCheck: resolved("$installationDateIntake", [
           { target: "valveChoice", fields: ["제품명 또는 모델명"], match: "정수기|wpu" }
         ]),
         valveChoice: choice("정수기를 재설치할 때 조리수 밸브도 함께 설치할까요?", [
-          ["조리수 밸브 설치 함께 요청", "valveBooked"], ["조리수 밸브 필요 없음", "s7"]
+          ["조리수 밸브 함께 설치", "$installationDateIntake"], ["조리수 밸브 필요 없음", "$installationDateIntake"]
         ]),
+        s6: {
+          ...lookup("방문을 원하시는 날짜와 당일 연락을 받을 번호를 알려 주세요.", ["date",
+            { label: "방문 연락처", type: "tel", placeholder: "휴대폰 번호", required: false, skipLabel: "입력한 연락처 사용" }
+          ], "일정과 연락처 확인", "installationBookingReview"),
+          actions: [["일정과 연락처 확인", "installationBookingReview"], ["뒤로", "s5"]], items: []
+        },
+        installationBookingReview: {
+          ...choice("재설치할 제품과 방문 정보를 확인해 주세요. 정확한 비용과 설치 가능 여부는 제품 계약과 방문 환경을 확인한 뒤 안내해요.", [
+            ["재설치 방문 요청", "$completeInstallationRequest"], ["방문 희망일·연락처 수정", "s6"], ["여기서 마치기", "$finish"]
+          ])
+        },
         s7: {
-          message: "재설치 방문 요청을 확인했어요. 방문 시 설치 환경을 확인한 뒤 설치 가능 여부를 안내해요.",
+          message: "재설치 방문 요청 내용을 확인했어요. 실제 접수와 현장 설치 가능 여부는 운영 환경에서 확인해요.",
           items: [detail("접수번호", "ES-261125-044"), detail("방문 희망일", "[선택한 날짜]"), detail("방문 연락처", "[마스킹된 번호]"),
             detail("재설치 비용", "모델과 구독·멤버십·일시불 유형 확인 후 안내"),
             detail("접수 내용", "재설치 및 현장 설치 가능 여부 확인")],
           actions: [["사전 연락 요청", "@34"], ["접수 안내 알림톡 받기", "installationNotice"],
             ["제품별 비용 확인", "@35"], ["추가 요청 없음", "$finish"]]
         },
-        valveBooked: result("재설치 요청에 조리수 밸브 설치도 포함했어요. 방문 시 설치 환경을 확인해요.", [
+        valveBooked: result("조리수 밸브 설치를 포함한 재설치 요청 내용을 확인했어요. 실제 접수와 현장 확인은 운영 환경에서 진행돼요.", [
           detail("접수번호", "ES-261125-044"), detail("요청 범위", "재설치 · 조리수 밸브"),
           detail("방문 희망일", "[선택한 날짜]"), detail("방문 연락처", "[마스킹된 번호]"),
           detail("재설치 비용", "모델·계약 유형별 비용과 조리수 밸브 비용 확인 필요")
@@ -716,7 +752,17 @@
           ["세금계산서 재발송 문의", "prepaidTaxInvoiceDate"]
         ]),
         prepaidReceiptCheck: resolved("prepaidReceipt", [contractCase("s6", "059"), contractCase("prepaidReceiptUnavailable", "058")]),
-        s6: { actions: [["견적서 받기", "quoteDelivery"]] },
+        s6: {
+          message: "선납 결제가 아직 완료되지 않았어요. 견적서를 받거나 이 선납 건의 결제를 확인할 수 있어요.",
+          items: [detail("선납 상태", "결제 대기")],
+          actions: [["견적서 받기", "quoteDelivery"], ["이 선납 건 결제하기", "prepaidPendingPayment"], ["여기서 마치기", "$finish"]]
+        },
+        prepaidPendingPayment: {
+          ...handoff("선택하신 선납 건의 결제 금액과 적용 회차를 확인해야 해요. 상담사가 납부할 수 있는 수단을 안내해 드려요.", [
+            ["선납 결제 상담 요청", "$handoff"], ["견적서 받기", "quoteDelivery"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [detail("선납 상태", "결제 대기"), detail("결제 금액·적용 회차", "상담사 확인 필요")]
+        },
         quoteDelivery: input("견적서를 받으실 이메일 주소를 입력해 주세요.", ["email"], "견적서 발송 요청", "s7"),
         s7: {
           message: "선납 견적서 발송 요청을 확인했어요.",
@@ -732,7 +778,15 @@
         prepaidReceiptSent: result("결제가 완료된 계약의 선납영수증 발송 요청을 확인했어요.", [
           detail("발송 방법", "[발송 방법]"), detail("수신처", "[마스킹된 수신처]")
         ]),
-        prepaidReceiptUnavailable: result("선납이 취소된 계약은 이 선납영수증을 발송할 수 없어요.", [], [["선납 문의", "$handoff"]]),
+        prepaidReceiptUnavailable: result("이미 취소된 선납 건의 영수증은 발송할 수 없어요. 같은 계약에 선납을 다시 신청하시겠어요?", [
+          detail("선납 상태", "취소")
+        ], [["선납 다시 신청 문의", "prepaidRestartReview"], ["신청하지 않기", "$finish"]]),
+        prepaidRestartReview: {
+          ...handoff("선택한 계약의 납부 가능 회차와 적용 조건을 상담사에게 확인한 뒤 다시 신청할 수 있어요.", [
+            ["선납 신청 상담 요청", "$handoff"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [detail("확인할 내용", "선납 가능 회차와 금액")]
+        },
         prepaidTaxInvoiceDate: lookup("세금계산서에 표시된 발행일을 입력해 주세요.", [
           { label: "세금계산서 발행일", type: "date", sample: "2026-11-25" }
         ], "세금계산서 조회", "prepaidTaxInvoiceState"),
@@ -805,7 +859,8 @@
           [["환불 이력 확인", "@47"], ["다른 주문 확인", "s2"]]),
         s4: {
           message: "설치 전에 취소한 주문의 선납금은 등록된 계좌로 5일 이내 환불될 예정이에요. 실제 지급일은 환불 등록 시점과 처리 상태를 확인해 안내해요.",
-          items: [detail("환불 사유", "계약접수취소"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"), detail("처리 상태", "환불대기")],
+          items: [detail("환불 사유", "계약접수취소"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"),
+            detail("처리 상태", "환불대기"), refundRegistrationTiming],
           actions: [["환불 이력 확인", "@47"], ["다른 문의", "$menu"]]
         },
         s5: {
@@ -832,8 +887,10 @@
         ]),
         s3: {
           message: "환불이 결정됐고 지급을 기다리고 있어요. 등록 시점에 따라 화요일 또는 금요일에 지급돼요.",
-          items: [detail("환불 상태", "환불대기"), detail("환불 금액", "29,900원"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234")]
+          items: [detail("환불 상태", "환불대기"), detail("환불 금액", "29,900원"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"),
+            detail("승인 요일 기준", "금·토·일·월 승인 시 화요일 · 화·수·목 승인 시 금요일"), refundRegistrationTiming]
         },
+        s4: { actions: [["상담사 연결", "$handoff"], ["다른 문의", "$menu"]] },
         refundComplete: result("조회한 환불은 지급이 완료됐어요.", [
           detail("환불 상태", "환불승인"), detail("환불 금액", "29,900원"), detail("환불 계좌", "KB국민은행 · ••••-••••-1234"),
           detail("입금 완료일", "2026년 11월 24일")
@@ -852,7 +909,7 @@
         retryPriorMonth: result("제휴카드 재결제는 당월 납부 건을 확인한 뒤 진행할 수 있어요.", [
           detail("결제 구분", "지난달 납부")
         ], [["당월 납부 내역 확인", "@39"], ["다른 문의", "$menu"]]),
-        retryCms: choice("기존 자동이체 건은 계약자 명의 계좌로 환불해야 해요. 환불 계좌를 확인해 주세요.", [
+        retryCms: choice("기존 자동이체 건은 계약자 명의 계좌로 환불해요. 환불이 등록되면 5일 이내 지급될 예정이에요.", [
           ["환불 계좌 확인", "s6"], ["다른 문의", "$menu"]
         ]),
         s5: {
@@ -926,8 +983,12 @@
       screens: {
         s1: { actions: [
           ["발행 여부 확인", "receiptLookup"], ["영수증 받기", "receiptLookup"],
-          ["새로 발행 신청", "receiptLookup"], ["전월분 소급 발행", "retroactiveLookup"], ["발행번호 안내", "receiptNumberLookup"]
+          ["새로 발행 신청", "receiptLookup"], ["전월분 소급 발행", "retroactiveLookup"], ["발행번호 안내", "receiptNumberLookup"],
+          ["정기 발송 문의", "regularCashReceiptGuide"]
         ] },
+        regularCashReceiptGuide: result("현금영수증은 정기 발송하지 않아요. 국세청 홈택스에서 확인하거나 이미 승인된 영수증을 한 번 받아보실 수 있어요.", [], [
+          ["영수증 받기", "receiptLookup"], ["여기서 마치기", "$finish"]
+        ]),
         receiptLookup: lookup("현금영수증을 확인할 계약을 입력해 주세요.", contract, "계약 확인", "receiptAuth"),
         retroactiveLookup: lookup("전월 현금영수증을 확인할 계약을 입력해 주세요.", contract, "계약 확인", "retroactiveAuth"),
         receiptAuth: byPass("receiptCases", "s2"),
@@ -966,9 +1027,37 @@
         receiptBusinessFixed: result("이 계약의 현금영수증 발행번호는 등록된 사업자등록번호예요. 정기결제의 발행번호는 변경할 수 없어요.", [
           detail("발행 구분", "개인사업자 · 정기결제"), detail("발행번호", "123-••-•••90")
         ], [["일회성 납부 확인", "@4"], ["다른 문의", "$menu"]]),
-        receiptNumberAllowed: choice("개인의 일회성 실시간 이체 또는 가상계좌 납부에 한해 발행번호 변경 여부를 확인할 수 있어요.", [
-          ["요금 납부 절차 확인", "@4"], ["상담 요청", "$handoff"]
-        ]),
+        receiptNumberAllowed: {
+          ...choice("확인하신 개인 계약에서 실시간 이체나 가상계좌로 한 번 납부할 때 현금영수증 발행번호를 바꿀 수 있어요.", [
+            ["이 계약의 일회성 납부 확인", "receiptOneTimeMethods"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract, detail("세금계산서", "발행 안 함")]
+        },
+        receiptOneTimeMethods: {
+          ...choice("이 계약에서 사용하실 일회성 납부 방법을 골라 주세요.", [
+            ["실시간 계좌이체", "receiptOneTimeNumber"], ["가상계좌", "receiptOneTimeNumber"], ["카드", "receiptOneTimeCard"],
+            ["다른 종류의 발행번호 상담", "$handoff"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract]
+        },
+        receiptOneTimeCard: {
+          ...handoff("카드로 납부할 때는 현금영수증 발행번호를 바꿀 수 없어요. 선택하신 계약의 카드 납부는 상담사가 확인해 드려요.", [
+            ["납부 상담 요청", "$handoff"], ["다른 납부 방법", "receiptOneTimeMethods"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract]
+        },
+        receiptOneTimeNumber: {
+          ...lookup("이번 납부의 현금영수증에 사용할 휴대폰 번호를 입력해 주세요.", [
+            { label: "발행용 휴대폰 번호", type: "tel", placeholder: "010-0000-0000", sample: "010-0000-1234" }
+          ], "발행번호 확인", "receiptOneTimeReview"),
+          items: [oneTimeReceiptContract, detail("납부 방법", "[일회성 납부 방법]")]
+        },
+        receiptOneTimeReview: {
+          ...handoff("이 계약의 납부 방법과 현금영수증 발행번호를 확인했어요. 상담사가 납부할 금액과 발행 정보를 확인한 뒤 진행해요.", [
+            ["이 계약의 납부 상담 요청", "$handoff"], ["발행번호 다시 입력", "receiptOneTimeNumber"], ["여기서 마치기", "$finish"]
+          ]),
+          items: [oneTimeReceiptContract, detail("납부 방법", "[일회성 납부 방법]"), detail("현금영수증 발행번호", "[일회성 발행번호]")]
+        },
         receiptNumberTaxConflict: result("세금계산서가 발행 중이면 일회성 이체나 가상계좌 납부 전에 이번 달에 발행된 세금계산서를 취소해야 해요. 이 경우 현금영수증 발행번호를 변경할 수 없어요.", [
           detail("발행 상태", "세금계산서 발행 중")
         ], [["세금계산서 상담", "$handoff"], ["다른 문의", "$menu"]]),
@@ -1064,10 +1153,10 @@
         commercialConsent: choice("SK매직의 영리성 정보 수신 동의를 어떻게 할까요?", [
           ["동의하기", "commercialAccepted"], ["동의 철회", "commercialWithdrawn"], ["현재 상태 유지", "$finish"]
         ]),
-        marketingAccepted: result("SK매직의 마케팅 활용 상태를 확인했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
-        marketingWithdrawn: result("SK매직의 마케팅 활용 동의를 철회했어요.", [detail("회사", "SK매직"), detail("마케팅 활용", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
-        commercialAccepted: result("SK매직의 영리성 정보 수신 상태를 확인했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
-        commercialWithdrawn: result("SK매직의 영리성 정보 수신 동의를 철회했어요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]])
+        marketingAccepted: result("SK매직 마케팅 활용에 동의하신 내용을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("마케팅 활용", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        marketingWithdrawn: result("SK매직 마케팅 활용 동의 철회 요청을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("마케팅 활용", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        commercialAccepted: result("SK매직의 영리성 정보 수신에 동의하신 내용을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]]),
+        commercialWithdrawn: result("SK매직의 영리성 정보 수신 동의 철회 요청을 확인했어요. 실제 반영은 운영 환경에서 진행돼요.", [detail("회사", "SK매직"), detail("영리성 정보 수신", "미동의")], [["동의 상태 다시 보기", "s4"], ["상담 종료", "$finish"]])
       }
     },
     50: {

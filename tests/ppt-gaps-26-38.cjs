@@ -44,10 +44,15 @@ test('26 confirms each contract in a longer group and asks for the scope of brea
   assert.ok(repeated.fields.some(({ error }) => error));
   const invalidRepresentative = choose(chat, '계약 확인', { '통합할 계약': '직수 정수기, 공기청정기, 비데', '대표 계약': '전기레인지' });
   assert.ok(invalidRepresentative.fields.find(({ label }) => label === '대표 계약').error);
-  const grouped = choose(chat, '계약 확인', { '통합할 계약': '공기청정기，비데，직수 정수기', '대표 계약': '직수 정수기' });
-  assert.equal(grouped.screen.id, 's5');
+  const unsupported = choose(chat, '계약 확인', { '통합할 계약': '공기청정기，비데，직수 정수기', '대표 계약': '직수 정수기' });
+  assert.equal(unsupported.screen.id, 'mergePaymentUnknown');
+  choose(chat, '계약 다시 선택');
+  choose(chat, '3건 이상 통합하기');
+  const grouped = choose(chat, '계약 확인', { '통합할 계약': '공기청정기，SK-261125-027，직수 정수기', '대표 계약': '직수 정수기' });
+  assert.equal(grouped.screen.id, 's4');
+  choose(chat, '동일한 납부정보로 진행');
   const completed = choose(chat, '증빙 정보도 변경');
-  assert.equal(stateItems(completed)['통합 대상 계약'], '공기청정기 · 비데 · 직수 정수기');
+  assert.equal(stateItems(completed)['통합 대상 계약'], '공기청정기 · SK-••••-5027 · 직수 정수기');
 
   const existing = begin(26);
   verify(existing);
@@ -55,7 +60,7 @@ test('26 confirms each contract in a longer group and asks for the scope of brea
   choose(existing, '확인', { '첫 번째 계약': '직수 정수기', '두 번째 계약': 'SK-261125-029', '대표 계약': '직수 정수기' });
   const scope = choose(existing, '기존 묶음 해제 범위 확인');
   assert.match(stateItems(scope)['새 묶음 대상'], /직수 정수기.*029/);
-  assert.equal(choose(existing, '기존 묶음을 풀고 통합하기').screen.id, 's5');
+  assert.equal(choose(existing, '기존 묶음 해제에 동의').screen.id, 's5');
 });
 
 test('27, 28, 29, 30 and 36 deny verified but unlinked identities and keep recognized owner routes', () => {

@@ -142,7 +142,7 @@ test("19 exposes nine source document choices after the selected contract is ver
     const next = choose(chat, label);
     assert.equal(next.screen.id, screen);
     if (label === "고객계약정보확인서") {
-      assert.deepEqual(Array.from(next.actions, ({ label }) => label), ["알림톡", "이메일", "팩스"]);
+      assert.deepEqual(Array.from(next.actions, ({ label }) => label), ["알림톡", "이메일", "FAX"]);
       assert.equal(choose(chat, "알림톡").fields[0].label, "휴대폰 번호");
       const sent = choose(chat, "발송 요청", { "휴대폰 번호": "010-0000-5555" });
       assert.equal(row(sent, "수신처"), "010-••••-5555");
@@ -248,7 +248,7 @@ test("card receipt Alimtalk accepts a supplied recipient and masks it in the req
   choose(chat, "카드 결제 이력 확인");
   contract(chat, "직수 정수기");
   phone(chat);
-  choose(chat, "확인", { "결제 월": "2026-11" });
+  choose(chat, "확인", { 시작일: "2026-11-01", 종료일: "2026-11-30" });
   choose(chat, "11월 카드 결제 내역 선택");
   choose(chat, "카드영수증");
   const recipient = choose(chat, "알림톡");
@@ -322,9 +322,9 @@ test("20 validates the offered inquiry choices and dates, and lists all distinct
 test("21 exposes each known contract status when finalization stages are mixed", () => {
   const chat = start(21);
   phone(chat);
-  const review = contract(chat, "직수 정수기, SK-261125-022, SK-261125-023");
+  const review = contract(chat, "SK-261125-020, SK-261125-022, SK-261125-023");
   assert.equal(review.screen.id, "returnMixedStatus");
-  assert.equal(row(review, "직수 정수기"), "해약 확정");
+  assert.equal(row(review, "SK-••••-5020"), "해약 확정");
   assert.equal(row(review, "SK-••••-5022"), "제품 회수 완료 · 해약 미확정");
   assert.equal(row(review, "SK-••••-5023"), "제품 회수 전");
   assert.ok(review.actions.every(({ label }) => !["알림톡", "이메일", "팩스"].includes(label)));

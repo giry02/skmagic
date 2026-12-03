@@ -157,6 +157,7 @@ async function getCatalog() {
     finder: new context.window.SKIXChat(scenarios),
     corporateReply: context.window.SKIXChat.corporateReply,
     inboundReviewReply: context.window.SKIXChat.inboundReviewReply,
+    screeningCallback: context.window.SKIXChat.screeningCallback,
   };
   return chatCatalog;
 }
@@ -239,6 +240,9 @@ async function answer(input, signal) {
   const catalog = await getCatalog();
   const scopeReply = catalog.corporateReply(input.message) || catalog.inboundReviewReply(input.message);
   if (scopeReply) return { reply: scopeReply };
+  if (catalog.screeningCallback?.(input.message)) {
+    return { reply: "놓치신 가입·주문 상담 전화의 재연락을 요청할 수 있어요.", scenarioId: 33 };
+  }
   await ollamaStartup;
   if (!await modelAvailable()) throw new ClientError(503, "로컬 AI에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.");
   const references = usefulReferences(input, catalog);

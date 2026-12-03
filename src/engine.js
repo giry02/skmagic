@@ -49,10 +49,12 @@
     title: 'KB국민은행', masked: '••••-••••-4321', kind: 'transfer'
   };
   const sampleTransaction = {
+    issuedOn: '2026-11-25',
     title: '2026년 11월 카드 결제', detail: '신한카드 · 끝자리 1234 · 29,900원', kind: 'payment-record',
     receiptItems: [
       { title: '대상 계약', detail: '직수 정수기 · WPU-1000' },
       { title: '결제 월', detail: '2026년 11월' },
+      { title: '카드영수증 발행일', detail: '2026년 11월 25일' },
       { title: '납부 금액', detail: '29,900원' },
       { title: '납부 방법', detail: '카드 자동납부 · 신한카드 · 끝자리 1234' }
     ]
@@ -317,16 +319,25 @@
   }
 
   const paymentGroupProducts = new Map([['water', '직수 정수기'], ['air', '공기청정기'], ['bidet', '비데']]);
+  const paymentGroupFixtures = new Map([
+    ['water', { instrument: savedCard, paymentDetails: 'ordinaryPaymentDetails' }],
+    ['air', { instrument: savedAccount, paymentDetails: 'airPaymentDetails' }],
+    ['bidet', {}],
+    ['sk261125026', { instrument: savedCard, attemptedToday: true }],
+    ['sk261125027', { instrument: savedAccount }],
+    ['sk261125028', { giro: true }],
+    ['sk261125029', { instrument: savedCard, existingGroup: true }]
+  ]);
   const terminationDocumentFixtures = new Map([
-    ['water', { label: '직수 정수기', 20: 'inquiry', 21: 'finalized' }],
-    ['air', { label: '공기청정기', 20: 'inquiry', 21: 'finalized' }],
-    ['sk261125020', { label: 'SK-••••-5020', 20: 'calculated' }],
-    ['sk261125021', { label: 'SK-••••-5021', 20: 'calculated' }],
-    ['sk261125022', { label: 'SK-••••-5022', 21: 'returned' }],
-    ['sk261125023', { label: 'SK-••••-5023', 21: 'awaitingReturn' }]
+    ['water', { label: '직수 정수기', stage: 'inquiry' }],
+    ['air', { label: '공기청정기', stage: 'inquiry' }],
+    ['sk261125020', { label: 'SK-••••-5020', stage: 'finalized' }],
+    ['sk261125021', { label: 'SK-••••-5021', stage: 'finalized' }],
+    ['sk261125022', { label: 'SK-••••-5022', stage: 'returned' }],
+    ['sk261125023', { label: 'SK-••••-5023', stage: 'awaitingReturn' }]
   ]);
   const terminationStageLabels = {
-    inquiry: '해약 신청 전', calculated: '해약 신청 완료', finalized: '해약 확정',
+    inquiry: '해약 신청 전', finalized: '해약 확정',
     returned: '제품 회수 완료 · 해약 미확정', awaitingReturn: '제품 회수 전'
   };
 
@@ -555,9 +566,18 @@
     #transferPayment = {};
     #customerProfile;
     #editedPaymentMethods = {};
+    #filterAddresses = new Map();
+    static screeningCallback(message) {
+      const text = normalize(String(message ?? ''));
+      if (!/(?:구독|렌탈|계약).{0,25}심사|심사.{0,12}(?:구독|렌탈|계약)/u.test(text)) return false;
+      const callback = /(?:전화|연락|해피콜|통화).{0,12}(?:못받|놓쳤|부재|재요청|재연락)|(?:다시|부재중).{0,10}(?:전화|연락|해피콜|통화)|(?:전화|연락|해피콜)(?:를|을)?(?:다시)/u.test(text);
+      const decision = /심사(?:를|을)?(?:진행|승인|통과|완료|시작|대행|대신|해줘|해주세요)/u.test(text);
+      return callback && !decision;
+    }
+
     static inboundReviewReply(message) {
       const text = normalize(String(message ?? ''));
-      if (!/(?:구독|렌탈|계약).{0,25}심사|심사.{0,12}(?:구독|렌탈|계약)/u.test(text)) return '';
+      if (!/(?:구독|렌탈|계약).{0,25}심사|심사.{0,12}(?:구독|렌탈|계약)/u.test(text) || SKIXChat.screeningCallback(text)) return '';
       return '구독 심사나 진행 상황은 신청하신 판매처 또는 상담사가 확인해 드려요. 가입 방법이나 담당자 연락 요청을 확인하실 수 있어요.';
     }
 
@@ -589,6 +609,7 @@
         this.#transferPayment = {};
         this.#customerProfile = { ...initialCustomerProfile };
         this.#editedPaymentMethods = {};
+        this.#filterAddresses.clear();
       }
       this.history = [];
       this.messages = [{ role: 'bot', text: welcome }];
@@ -1224,7 +1245,7 @@
         }
       }
       if (no === 45 && ['prepaidCardConfirm', 'prepaidTransferSign', 'prepaidPaid', 'prepaidVirtualIssued',
-        'prepaidVirtualSent', 's7', 'prepaidReceiptSent'].includes(screen.id)) {
+        'prepaidVirtualSent', 's6', 's7', 'prepaidReceiptSent', 'prepaidPendingPayment', 'prepaidReceiptUnavailable', 'prepaidRestartReview'].includes(screen.id)) {
         const { prepaid, prepaidContract, prepaidPayment, prepaidPaymentDate } = this.context;
         const quote = screen.id === 's7';
         const confirmed = ['prepaidPaid', 'prepaidReceiptSent'].includes(screen.id) && prepaidPaymentDate;
@@ -1328,11 +1349,11 @@
         if (['terminationMixedStatus', 'returnMixedStatus'].includes(id)) {
           prepend(documentContracts.map(({ label, stage }) => ({ title: label, detail: terminationStageLabels[stage] })));
         } else if (['s2', 's3', 's4', 's6', 'terminationCombinedChannel', 'terminationInquiryChannel', 'terminationInquiryCombinedChannel',
-          'terminationInquirySent', 'returnCombinedChannel'].includes(id)) {
+          'terminationInquirySent', 'returnCombinedChannel', 'returnBeforeApplication'].includes(id)) {
           prepend([{ title: '대상 계약', detail: documentContracts.map(({ label }) => label).join(' · ') }]);
         }
       }
-      if (no === 26 && ['s3', 's4', 'mergeExistingBundle', 's5'].includes(id) && context.mergeMembers) {
+      if (no === 26 && ['s3', 's4', 'mergeExistingBundle', 'mergePaymentUnknown', 's5'].includes(id) && context.mergeMembers) {
         prepend([{ title: '통합 대상 계약', detail: context.mergeMembers },
           { title: '대표 계약', detail: context.representativeContract }]);
       }
@@ -1347,10 +1368,13 @@
           { title: '현재 묶인 계약', detail: auditFlows[27].groupMembers.join(' · ') }]);
       }
       if (no === 29 && ['s4', 'filterRegisteredAddress', 'filterAddressScope', 'filterChangedAddress', 'filterAddressOnly', 's5', 'filterAddressSaved',
-        'filterQuantityReview', 'filterOldAddress', 'filterRecoveryReview', 'filterUndeliveredReview'].includes(id)) {
+        'filterQuantityReview', 'filterOldAddress', 'filterRecoveryReview', 'filterUndeliveredReview', 'filterPreDispatch'].includes(id)) {
         prepend([{ title: '대상 계약', detail: context.filterContract },
-          { title: '등록 배송 주소', detail: context.filterRegisteredAddress },
-          { title: '새 배송 주소', detail: id === 'filterRecoveryReview' ? context.filterProposedAddress : null }]);
+          ['s5', 'filterAddressSaved'].includes(id) && context.filterPreviousAddress
+            ? { title: '이전 배송 주소', detail: context.filterPreviousAddress }
+            : { title: '등록 배송 주소', detail: context.filterRegisteredAddress },
+          { title: '새 배송 주소', detail: id === 'filterRecoveryReview' ? context.filterProposedAddress : null },
+          { title: '도착 예정일', detail: id === 'filterPreDispatch' ? dateLabel(offsetDate(estimateDateRange().today, 3)) : null }]);
       }
       if (no === 30 && ['s5', 's6', 'careAddress', 'careReschedule', 'careEarlier', 'careCallback', 'careStopNotice', 'careRequested',
         'careVisitMonth', 'careVisitMonthChange'].includes(id)) {
@@ -1385,7 +1409,10 @@
           const subset = ['접수번호', '접수제품', '방문 예정일', '방문 연락처'];
           prepend(this.visitItems(context.serviceVisit).filter(({ title }) => subset.includes(title)));
         }
-        if (id === 's6') message.items.push({ title: '연락 상태', detail: '담당 사업장 확인 필요' });
+        if (id === 's6') message.items.push(
+          { title: '요청 대상', detail: '담당 사업장 · 방문 매니저' },
+          { title: '연락 상태', detail: '담당 사업장 확인 필요' }
+        );
       }
       if (no === 36 && ['s3', 's4', 's5', 's6', 's7', 's8', 'returnInquiry', 'returnSettled', 'returnPendingPickup',
         'returnToday', 'returnUnavailable', 'returnNote'].includes(id) && context.returnContract) {
@@ -1402,6 +1429,7 @@
           { title: '현재 회수 요청일', detail: ['s3', 's4', 'returnInquiry', 'returnSettled', 'returnPendingPickup'].includes(id) ? undefined : currentDate },
           ...(id === 'returnNote' || id === 's8' ? [{ title: '선택한 희망 회수일', detail: context.date }] : []),
           ...(id === 's8' ? [{ title: '요청 항목', detail: '방문 담당자 전달' },
+            { title: '요청 대상', detail: '회수 담당 설치 매니저' },
             { title: '처리 상태', detail: '방문 담당자 확인 필요' }] : [])
         ]);
       }
@@ -1417,6 +1445,15 @@
             message.items.unshift(...context.confirmedCancellationOrder);
           }
           break;
+        case 42:
+          if (context.membershipContract && ['membershipTerminationArrears', 's6', 'membershipTerminationReview',
+            'membershipExpiry', 's7', 'membershipReplacementReview'].includes(id)) {
+            message.items.unshift(detail('멤버십 계약', context.membershipContract));
+          }
+          if (id === 'membershipTerminationReview' && context.membershipTerminationArrears) {
+            message.items.push(detail('확인된 계약 상태', '미납 확인 필요'));
+          }
+          break;
         case 40:
           if (context.withdrawal?.contract && ['cardWithdrawal', 'accountWithdrawal', 'withdrawalReason', 'withdrawalCardReason',
             'withdrawalAccountReason', 's7', 'withdrawalRefundPeriod', 'withdrawalRefundAmount', 'refundOwnership', 'refundAccount'].includes(id)) {
@@ -1426,20 +1463,28 @@
           }
           break;
         case 43:
-          if (this.isKnownSessionOwner() && context.giftDisplaySource && ['s4', 's5', 'digitalGiftChange', 'giftReceivedDate',
+          if (this.isKnownSessionOwner() && context.giftDisplaySource && ['s4', 's5', 'digitalGiftChange', 'giftPhysicalOpenedCheck', 'giftReceivedDate',
             'giftReview', 'giftLate', 'giftSupport', 'giftEvidence', 's7'].includes(id)) {
             const gift = auditFlows[43].screens[context.giftDisplaySource].items;
             message.items.unshift(...gift.filter(({ title }) => title === '혜택 종류' || title === '사은품'));
           }
           break;
         case 44:
-          if (context.installationProduct && ['s4', 's5', 's6', 'installationMultipleCustomers', 'valveChoice', 's7',
-            'valveBooked', 'installationNotice', 'E8'].includes(id)) {
-            const appointment = context.installationAppointment;
+          if (context.installationProduct && ['s4', 's5', 's6', 'installationApplicant', 'installationMoveDate',
+            'installationBookingReview', 'installationMultipleCustomers', 'valveChoice', 's7', 'valveBooked', 'installationNotice', 'E8'].includes(id)) {
+            const appointment = context.installationAppointment ?? context.installationVisitDraft;
             const items = [detail('재설치할 제품', receiptReason(context.installationProduct))];
-            if (appointment && ['s6', 'valveChoice', 's7', 'valveBooked', 'E8'].includes(id)) {
+            if (appointment && ['s6', 'installationBookingReview', 's7', 'valveBooked', 'E8'].includes(id)) {
               items.push(detail('방문 주소', appointment.address));
-              if (id === 'valveChoice') items.push(detail('방문 희망일', appointment.date), detail('방문 연락처', appointment.phone));
+              if (id === 'installationBookingReview') {
+                items.push(detail('방문 희망일', appointment.date), detail('방문 연락처', appointment.phone));
+                if (context.installationValve !== undefined) {
+                  items.push(detail('조리수 밸브', context.installationValve ? '함께 설치' : '설치 안 함'));
+                }
+              }
+            }
+            if (id === 's6' && context.installationApplicantPhone) {
+              items.push(detail('확인한 연락처', context.installationApplicantPhone));
             }
             message.items.unshift(...items.filter(({ detail: value }) => value));
           }
@@ -1513,6 +1558,8 @@
           if (key === '마케팅 활용 상태') return this.#consentSettings.marketing === false ? '미동의' : '동의';
           if (key === '영리성 수신 상태') return this.#consentSettings.commercial === false ? '미동의' : '동의';
         }
+        if (no === 48 && key === '일회성 납부 방법') return this.context.receiptOneTimeMethod ?? '선택 필요';
+        if (no === 48 && key === '일회성 발행번호') return this.context.receiptOneTimeNumber ?? '입력한 번호 확인 필요';
         if (this.scenario.no === 44) {
           if (key === '선택한 날짜') return this.context.date || dateLabel(offsetDate(estimateDateRange().today, 3));
           if (key === '마스킹된 번호') return this.context.installationAppointment?.phone || this.context.maskedPhone || maskNumber(demoPhone);
@@ -2184,6 +2231,7 @@
         return this.getState();
       }
       if (monthlyPaymentIntent.test(query) && this.publicScenarios.some(({ no }) => no === 1)) return this.start(1, query);
+      if (SKIXChat.screeningCallback(query) && this.publicScenarios.some(({ no }) => no === 33)) return this.start(33, query);
       const candidates = rankedScenarios(this.publicScenarios.filter(({ screens }) => screens[0]?.kind !== 'internal-only'), query);
       const first = candidates[0];
       const next = candidates[1];
@@ -2253,6 +2301,8 @@
         }
         if (input < today) return '오늘 이후 날짜를 입력해 주세요.';
       }
+      if (!error && this.scenario.no === 44 && field.label === '방문 연락처' && input
+        && !/^01[016789]\d{7,8}$/.test(input.replace(/\D/g, ''))) return '휴대폰 번호를 확인해 주세요.';
       if (!error && input && this.scenario.no === 7 && field.type === 'date') {
         const { today, until } = estimateDateRange();
         if (input < today || input > until) return '오늘부터 한 달 이내의 날짜를 입력해 주세요.';
@@ -2289,11 +2339,14 @@
       const dateOrder = this.screen.validate?.dateOrder ?? [];
       const giroMembers = this.scenario.no === 25 && this.screen.id === 'giroMergeContracts'
         ? ['첫 번째 계약', '두 번째 계약', '추가할 계약'] : [];
+      const mergeCount = this.scenario.no !== 26 ? undefined
+        : { mergeContracts: 'two', mergeAdditionalContracts: 'multiple' }[this.screen.id];
+      const additionalMergeKeys = mergeCount === 'multiple' ? mergeContractList(inputs['통합할 계약']).map(giroContractKey) : [];
       this.fields = this.fields.map((field) => {
         const input = inputs[field.label];
         let error = this.validateFieldValue(field.id, input, action.id);
         if (!error && allowed?.field === field.label
-          && !allowed.sources.some((name) => giroMembers.length ? giroContractKey(inputs[name]) === giroContractKey(input)
+          && !allowed.sources.some((name) => giroMembers.length || mergeCount ? giroContractKey(inputs[name]) === giroContractKey(input)
             : normalize(inputs[name]) === normalize(input))) {
           error = '입력하신 계약 중에서 대표 계약을 입력해 주세요.';
         }
@@ -2302,16 +2355,19 @@
           error = '이미 선택한 계약과 다른 계약을 입력해 주세요.';
         }
         const datePair = dateOrder.find(([earlier, later]) => earlier === field.label && inputs[later]);
-        if (!error && this.scenario.no === 26 && this.screen.id === 'mergeAdditionalContracts' && field.label === '대표 계약'
-          && !mergeContractList(inputs['통합할 계약']).some((contract) => normalize(contract) === normalize(input))) {
+        if (!error && mergeCount === 'multiple' && field.label === '대표 계약' && !additionalMergeKeys.includes(giroContractKey(input))) {
           error = '입력하신 계약 중에서 대표 계약을 입력해 주세요.';
+        }
+        if (!error && mergeCount === 'multiple' && field.label === '통합할 계약'
+          && (additionalMergeKeys.length < 3 || new Set(additionalMergeKeys).size !== additionalMergeKeys.length)) {
+          error = '서로 다른 계약을 세 건 이상 입력해 주세요.';
         }
         if (!error && input && datePair && (datePair[2] ? input > inputs[datePair[1]] : input >= inputs[datePair[1]])) {
           error = datePair[2] ? `${datePair[0]}은 ${datePair[1]}과 같거나 그보다 앞서야 해요.`
             : `${datePair[0]}은 ${datePair[1]}보다 앞선 날짜를 입력해 주세요.`;
         }
-        if (!error && [25, 26].includes(this.scenario.no) && field.label === '두 번째 계약'
-          && normalize(input) === normalize(inputs['첫 번째 계약'])) {
+        if (!error && field.label === '두 번째 계약' && mergeCount === 'two'
+          && giroContractKey(input) === giroContractKey(inputs['첫 번째 계약'])) {
           error = '첫 번째 계약과 다른 계약을 입력해 주세요.';
         }
         return { ...field, value: field.readonly ? field.value : undefined, error };
@@ -2398,7 +2454,9 @@
         if (['receiptContractLookup', 'receiptPeriod'].includes(screen)) {
           this.context.cardReceiptTransaction = undefined;
           this.context.receiptRecipient = undefined;
+          this.context.cardSlipHandoff = undefined;
         }
+        if (screen === 'receiptPeriod') this.context.cardReceiptPeriod = values.시작일 + ' ~ ' + values.종료일;
         if (screen === '$receiptPicker' && card?.kind === 'payment-record') {
           this.context.cardReceiptTransaction = card.receiptItems;
         }
@@ -2498,12 +2556,25 @@
         if (screen === 's2') this.context.installationProduct = values['제품명 또는 모델명'];
         if (screen === 's5') {
           this.context.installationMoveDate = undefined;
+          this.context.installationAfterMove = label === '이사 후 설치 환경 확인';
+          this.context.installationValve = undefined;
+          this.context.installationVisitDraft = undefined;
           this.context.installationAppointment = undefined;
+        }
+        if (screen === 'installationApplicant' && values['휴대폰 번호'] && values.주소) {
+          this.context.installationApplicantPhone = maskNumber(values['휴대폰 번호']);
+          this.context.installationApplicantAddress = customerAddressDistrict(values.주소);
+        }
+        if (screen === 'valveChoice' && label.startsWith('조리수 밸브')) {
+          this.context.installationValve = label === '조리수 밸브 함께 설치';
         }
         if (screen === 'installationMoveDate') this.context.installationMoveDate = values['이사 예정일'];
         if (screen === 's6' && values['희망 날짜']) {
-          this.context.installationAppointment = { date: dateLabel(values['희망 날짜']),
-            phone: maskNumber(values['휴대폰 번호']), address: customerAddressDistrict(values.주소) };
+          this.context.installationVisitDraft = {
+            date: dateLabel(values['희망 날짜']),
+            phone: values['방문 연락처'] ? maskNumber(values['방문 연락처']) : this.context.installationApplicantPhone,
+            address: this.context.installationApplicantAddress
+          };
         }
       }
       if (no === 46) {
@@ -2584,12 +2655,13 @@
       }
       if (no === 25 && screen === 'giroEvidence' && label !== '뒤로') this.context.giroEvidence = label;
       if (no === 26 && ['mergeContracts', 'mergeAdditionalContracts'].includes(screen)) {
+        this.context.mergeSelectionScreen = screen;
         this.context.representativeContract = paymentContractDisplay(values['대표 계약']);
         const contracts = screen === 'mergeContracts' ? [values['첫 번째 계약'], values['두 번째 계약']]
           : mergeContractList(values['통합할 계약']);
         this.context.mergeMembers = contracts.map(paymentContractDisplay).join(' · ');
         this.context.mergePaymentCandidates = contracts.map((contract) => ({
-          label: paymentContractDisplay(contract), product: paymentGroupProducts.get(giroContractKey(contract))
+          key: giroContractKey(contract), label: paymentContractDisplay(contract), product: paymentGroupProducts.get(giroContractKey(contract))
         }));
       }
       if (no === 26 && screen === 'mergePaymentEditScope' && actionId.startsWith('merge-payment-edit:')) {
@@ -2606,15 +2678,35 @@
       if (no === 27 && screen === 'splitSelection') this.context.splitSelectedContract = values['분리할 계약'];
       if (no === 29) {
         if (screen === 'filterLookup') {
-          this.context.filterContract = paymentContractDisplay(values['계약 또는 제품명']);
-          this.context.filterRegisteredAddress = neighborhood(values.주소);
+          const contract = values['계약 또는 제품명'];
+          this.context.filterContract = paymentContractDisplay(contract);
+          this.context.filterContractKey = giroContractKey(contract);
+          this.context.filterRegisteredAddress = neighborhood(this.#filterAddresses.get(this.context.filterContractKey)?.delivery ?? values.주소);
+          this.context.filterAddressDraft = undefined;
           this.context.filterProposedAddress = undefined;
+          this.context.filterPreviousAddress = undefined;
         }
         if (['filterChangedAddress', 'filterAddressOnly'].includes(screen) && values.주소) {
+          this.context.filterAddressDraft = values.주소;
           this.context.filterProposedAddress = neighborhood(values.주소);
         }
-        if (screen === 'filterIssue' || screen === 's4' && label === '기존 주소로 재발송'
-          || screen === 'filterOldAddress' && label === '등록 배송지 유지') this.context.filterProposedAddress = undefined;
+        if (screen === 'filterIssue' || screen === 's4' && label === '기존 주소 사용'
+          || screen === 'filterOldAddress' && label === '등록 배송지 유지') {
+          this.context.filterAddressDraft = undefined;
+          this.context.filterProposedAddress = undefined;
+          this.context.filterPreviousAddress = undefined;
+        }
+        const approved = screen === 'filterAddressOnly' && label === '주소 변경'
+          || screen === 'filterRecoveryReview' && label === '회수·재발송 요청';
+        if (approved && this.context.filterAddressDraft && this.isKnownSessionOwner()) {
+          const key = this.context.filterContractKey;
+          const delivery = this.context.filterAddressDraft;
+          const use = screen === 'filterAddressOnly' ? delivery : this.#filterAddresses.get(key)?.use;
+          this.#filterAddresses.set(key, { delivery, use });
+          this.context.filterPreviousAddress = this.context.filterRegisteredAddress;
+          this.context.filterRegisteredAddress = this.context.filterProposedAddress;
+          this.context.filterAddressDraft = undefined;
+        }
       }
       if (no === 30 && screen === 'careLookup') {
         this.context.careContract = paymentContractDisplay(values['계약 또는 제품명']);
@@ -2642,6 +2734,11 @@
         this.context.returnSameDay = /^SK-261125-037$/i.test(contract);
         this.context.date = undefined;
         this.context.dateIso = undefined;
+      }
+      if (no === 42 && ['membershipLookup', 'extensionLookup', 'terminationLookup', 'replacementLookup'].includes(screen)
+        && values['계약 또는 제품명']) {
+        this.context.membershipContract = paymentContractDisplay(values['계약 또는 제품명']);
+        this.context.membershipTerminationArrears = /^SK-261125-043$/i.test(values['계약 또는 제품명']);
       }
       if (no === 42 && screen === 's6' && values['해약 희망일']) {
         const date = values['해약 희망일'];
@@ -2703,6 +2800,13 @@
       }
       if (no === 48) {
         if (values['계약 또는 제품명']) this.context.billingLinkedContract = giroContractKey(values['계약 또는 제품명']);
+        if (screen === 'receiptOneTimeMethods') {
+          this.context.receiptOneTimeMethod = label;
+          this.context.receiptOneTimeNumber = undefined;
+        }
+        if (screen === 'receiptOneTimeNumber' && values['발행용 휴대폰 번호']) {
+          this.context.receiptOneTimeNumber = maskNumber(values['발행용 휴대폰 번호']);
+        }
         if (screen === 'receiptLookup') {
           const contract = values['계약 또는 제품명'];
           this.context.receiptSettingKey = /^SK-261125-048$/i.test(contract) ? 'SK-261125-048' : undefined;
@@ -3053,9 +3157,34 @@
           const items = no >= 18 && screen === '$handoff'
             ? this.screen.items.filter(({ title }) => title !== '운영시간 안내')
             : [{ title: '상담 분류', detail: this.scenario.displayTitle || this.scenario.title }];
+          if (no === 21 && screen === 's3') {
+            items.push(...(this.context.terminationDocumentContracts ?? []).map(({ label: detail }) => ({ title: '대상 계약', detail })),
+              { title: '상담 사유', detail: '제품 회수 완료 · 해약 확정 여부 다음 날 재확인' });
+          }
+          if (no === 23 && screen !== '$handoff' && this.context.cardSlipHandoff) items.push(...this.context.cardSlipHandoff);
           if (no === 25 && screen !== '$handoff' && this.context.giroEvidence) items.push({ title: '증빙 발행 요청', detail: this.context.giroEvidence });
-          if (no === 39 && ['payment20PayReview', 'payment20ChangeReview'].includes(screen)) {
+          if (no === 30 && screen === 'careRequested' && this.context.careContract) {
+            items.push({ title: '대상 계약', detail: this.context.careContract }, ...this.screen.items);
+          }
+          if (no === 34 && screen === 's6') {
+            const appointment = this.context.installationAppointment;
+            if (appointment) {
+              items.push({ title: '대상 접수', detail: 'ES-261125-044' }, { title: '방문 희망일', detail: appointment.date });
+            } else if (this.context.serviceVisit) {
+              items.push(...this.visitItems(this.context.serviceVisit).filter(({ title }) => ['접수번호', '방문 예정일'].includes(title)));
+            }
+            items.push({ title: '요청 대상', detail: '담당 사업장 · 방문 매니저' });
+          }
+          if (no === 36 && screen === 's8' && this.context.returnContract) {
+            items.push({ title: '대상 계약', detail: this.context.returnContract }, { title: '요청 대상', detail: '회수 담당 설치 매니저' });
+            if (this.context.date) items.push({ title: '선택한 희망 회수일', detail: this.context.date });
+          }
+          if (no === 39 && ['payment20PayReview', 'payment20ChangeReview', 'duplicateDepositReview'].includes(screen)) {
             items.push(...this.screen.items);
+          }
+          if (no === 42 && screen === 'membershipReplacementReview') {
+            items.push(...this.screen.items);
+            if (this.context.membershipContract) items.push({ title: '멤버십 계약', detail: this.context.membershipContract });
           }
           if (counselorIsAvailable()) {
             this.synthetic('상담사가 문의 내용을 확인할 수 있도록 채팅 상담 연결을 요청하시겠어요?', {
@@ -3081,7 +3210,9 @@
             break;
           }
           this.synthetic('채팅 상담 연결 요청을 확인했어요. 실제 상담사 연결은 운영 환경에서 진행돼요.', {
-            id: '$chatHandoffReview', kind: 'result', actions: [['다른 문의', '$menu'], ['상담 종료', '$finish']]
+            id: '$chatHandoffReview', kind: 'result',
+            items: no === 23 ? this.context.cardSlipHandoff ?? [] : [],
+            actions: [['다른 문의', '$menu'], ['상담 종료', '$finish']]
           });
           break;
         case '$callbackIntake':
@@ -3090,7 +3221,10 @@
         case '$callbackReview':
           this.synthetic('전화 상담 요청 내용을 확인했어요. 실제 예약 등록은 운영 환경에서 진행돼요.', {
             id: '$callbackReview', kind: 'result',
-            items: no >= 18 ? [{ title: '전화 예약 연락처', detail: maskNumber(values['휴대폰 번호']) }] : [],
+            items: no >= 18 ? [
+              ...(no === 23 ? this.context.cardSlipHandoff ?? [] : []),
+              { title: '전화 예약 연락처', detail: maskNumber(values['휴대폰 번호']) }
+            ] : [],
             actions: [['다른 문의', '$menu'], ['상담 종료', '$finish']]
           });
           break;
@@ -3623,21 +3757,20 @@
           this.context.terminationDocumentContracts = undefined;
           this.context.terminationDocumentRequest = undefined;
           this.context.documentFormat = undefined;
-          if (!this.context.phoneVerified || !this.isKnownSessionOwner() || !contracts.length || contracts.some((contract) => !contract?.[no])) {
+          if (!this.context.phoneVerified || !this.isKnownSessionOwner() || !contracts.length || contracts.includes(undefined)) {
             this.execute(inquiry ? 'terminationContractUnknown' : 'returnContractUnknown');
             break;
           }
-          const selection = contracts.map((contract) => ({ label: contract.label, stage: contract[no] }));
-          this.context.terminationDocumentContracts = selection;
-          const stages = new Set(selection.map(({ stage }) => stage));
+          this.context.terminationDocumentContracts = contracts;
+          const stages = new Set(contracts.map(({ stage }) => inquiry && stage !== 'inquiry' ? 'calculated' : stage));
           if (stages.size > 1) {
             this.execute(inquiry ? 'terminationMixedStatus' : 'returnMixedStatus');
             break;
           }
-          const [{ stage }] = selection;
-          const multiple = selection.length > 1;
+          const [stage] = stages;
+          const multiple = contracts.length > 1;
           const next = {
-            inquiry: 's3', calculated: multiple ? 'terminationCombinedChannel' : 's4',
+            inquiry: inquiry ? 's3' : 'returnBeforeApplication', calculated: multiple ? 'terminationCombinedChannel' : 's4',
             finalized: multiple ? 'returnCombinedChannel' : 's2', returned: 's3', awaitingReturn: 's4'
           }[stage];
           this.execute(next);
@@ -3659,6 +3792,25 @@
           this.execute('s4');
           break;
         }
+        case '$lookupCardReceipt':
+          this.execute(this.isKnownSessionOwner() && sampleTransaction.issuedOn >= values.시작일 && sampleTransaction.issuedOn <= values.종료일
+            ? '$receiptPicker' : 's5');
+          break;
+        case '$lookupFilterContract': {
+          const storedUseAddress = this.#filterAddresses.get(this.context.filterContractKey)?.use;
+          if (!this.isKnownSessionOwner()) {
+            this.execute('filterContractNotFound');
+          } else if (!storedUseAddress) {
+            this.execute('filterLookupStatus');
+          } else {
+            const entered = normalize(values.주소);
+            const locality = neighborhood(storedUseAddress);
+            const matches = entered === normalize(storedUseAddress)
+              || /[읍면동리]$/.test(locality) && entered === normalize(locality);
+            this.execute(matches ? 'filterIssue' : 'filterContractNotFound');
+          }
+          break;
+        }
         case '$receiptPicker':
           if (no === 23 && this.context.phoneVerified) {
             this.synthetic('발급할 서류의 카드 결제 내역을 선택해 주세요.', { id: '$receiptPicker' });
@@ -3675,17 +3827,17 @@
           this.context.channel = label;
           this.form('상담사에게 전달할 수신처를 입력해 주세요.', [
             label === '이메일' ? 'email' : label === '팩스' ? 'fax' : 'phone'
-          ], '$slipHandoff', '상담 요청');
+          ], '$slipHandoff', '수신처 확인', { advanceOnSubmit: true });
           break;
         case '$slipHandoff':
-          this.synthetic('담당 상담사가 이지페이에서 카드매출전표를 확인해 드려요. 수신처를 확인한 뒤 상담을 요청해 주세요.', {
-            id: '$cardSlipReview', kind: 'handoff', actions: [['상담사 연결', '$handoff'], ['서류 종류 다시 선택', 's2'], ['다른 문의', '$menu']],
-            items: [
-              ...(this.context.cardReceiptTransaction ?? []),
-              { title: '수신 방법', detail: this.context.channel },
-              { title: '수신처', detail: this.context.receiptRecipient }
-            ]
-          });
+          this.context.cardSlipHandoff = [
+            ...(this.context.cardReceiptTransaction ?? []),
+            { title: '요청 문서', detail: '카드매출전표 · 이지페이 확인' },
+            { title: '조회 기간', detail: this.context.cardReceiptPeriod },
+            { title: '수신 방법', detail: this.context.channel },
+            { title: '수신처', detail: this.context.receiptRecipient }
+          ];
+          this.execute('$handoff');
           break;
         case '$companyDocumentIssueWindow': {
           const cutoff = auditFlows[37].issueCutoffs[this.context.document];
@@ -3715,6 +3867,29 @@
           this.synthetic('가상계좌 발급 이력을 확인했어요. 등록된 번호로 확인서를 받으시겠어요?', {
             actions: [['등록된 번호로 받기', 's6'], ['발급 이력 없음 체험', 's7']]
           });
+          break;
+        case '$lookupPaymentGroup': {
+          const records = (this.context.mergePaymentCandidates ?? []).map(({ key }) => paymentGroupFixtures.get(key));
+          this.context.mergePaymentRecords = records;
+          if (!this.isKnownSessionOwner() || !records.length || records.includes(undefined)) this.execute('mergeUnknownContracts');
+          else if (records.some(({ giro }) => giro)) this.execute('E7');
+          else if (records.some(({ attemptedToday }) => attemptedToday)) this.execute('s3');
+          else this.execute('$reviewMergePayment');
+          break;
+        }
+        case '$reviewMergePayment': {
+          const records = this.context.mergePaymentRecords;
+          if (!records?.length || records.some(({ instrument, paymentDetails }) => !instrument || this.#editedPaymentMethods[paymentDetails])) {
+            this.execute('mergePaymentUnknown');
+          } else if (screen !== 'mergeExistingScope' && records.some(({ existingGroup }) => existingGroup)) {
+            this.execute('mergeExistingBundle');
+          } else {
+            this.execute(records.every(({ instrument }) => instrument === records[0].instrument) ? 's5' : 's4');
+          }
+          break;
+        }
+        case '$retryPaymentGroup':
+          this.execute(this.context.mergeSelectionScreen ?? 's2');
           break;
         case '$representative':
           this.form('통합할 계약과 대표 계약을 입력해 주세요.', [
@@ -3774,6 +3949,19 @@
           this.execute(/필립스|커피|에스프레소/i.test(product) ? 's5' : /삼성/.test(product) ? 's6' : /온수|보일러|경동|가스레인지/.test(product) ? 's2' : 's7');
           break;
         }
+        case '$providerTextReview':
+          if (!this.#sessionIdentity) {
+            this.execute('providerTextUnavailable');
+          } else {
+            this.applyVerifiedIdentity();
+            this.context.receiptRecipient = this.context.maskedPhone;
+            this.synthetic('이 대화에서 확인한 휴대폰으로 경동나비엔 고객센터 연락처를 받을까요?', {
+              id: '$providerTextConfirm',
+              items: [{ title: '받는 번호', detail: this.context.maskedPhone }],
+              actions: [['문자 발송 요청', 's4'], ['문자 필요 없음', '$finish']]
+            });
+          }
+          break;
         case '$registerMembershipOptOut':
           if (this.#membershipOptOut || membershipOptOutDeadlinePassed()) {
             this.execute(this.#membershipOptOut ? 'optOutStatus' : 'optOutDeadline');
@@ -3784,6 +3972,16 @@
           break;
         case '$installationResult':
           this.execute(this.context.installationKind === '타공 크기·호스' ? 's3' : 's4');
+          break;
+        case '$installationDateIntake':
+          this.execute(this.context.installationAfterMove && !this.context.installationMoveDate ? 'installationMoveDate' : 's6');
+          break;
+        case '$completeInstallationRequest':
+          if (this.context.installationVisitDraft?.date && this.context.installationVisitDraft?.phone
+            && this.context.installationVisitDraft?.address) {
+            this.context.installationAppointment = this.context.installationVisitDraft;
+            this.execute(this.context.installationValve ? 'valveBooked' : 's7');
+          }
           break;
         case '$usePriorReinstallLookup':
           this.execute(this.context.priorReinstallProduct && this.context.phoneVerified ? 'priorReinstallProduct' : 'customMoveProduct');

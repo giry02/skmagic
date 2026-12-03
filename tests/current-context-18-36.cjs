@@ -51,7 +51,10 @@ test("payment grouping displays the selected representative and contracts before
   const chat = open(26);
   authenticate(chat);
   choose(chat, "계약 선택하기");
-  const review = choose(chat, "확인", { "첫 번째 계약": water, "두 번째 계약": air, "대표 계약": air });
+  const compatibility = choose(chat, "확인", { "첫 번째 계약": water, "두 번째 계약": air, "대표 계약": air });
+  assert.equal(compatibility.screen.id, "s4");
+  assert.equal(row(compatibility, "대표 계약"), air);
+  const review = choose(chat, "동일한 납부정보로 진행");
   assert.equal(review.screen.id, "s5");
   assert.equal(row(review, "대표 계약"), air);
   assert.equal(row(review, "통합 대상 계약"), water + " · " + air);
@@ -66,8 +69,7 @@ test("payment split shows the verified representative and members on both reques
   assert.equal(row(all, "대표 계약"), water);
   assert.equal(row(all, "현재 묶인 계약"), air + " · 비데");
   choose(chat, "다시 선택");
-  choose(chat, "일부 계약만 나누기");
-  const selected = choose(chat, "분리할 계약 선택");
+  const selected = choose(chat, "일부 계약만 나누기");
   assert.equal(row(selected, "대표 계약"), water);
   assert.equal(row(selected, "현재 묶인 계약"), air + " · 비데");
   assert.ok(selected.actions.some(({ label }) => label === "분리 요청"));
@@ -92,7 +94,7 @@ test("filter address requests distinguish the confirmed old address from the new
     assert.doesNotMatch(JSON.stringify(edit.messages.at(-1)), /200호/);
     const review = choose(chat, reship ? "새 배송지 확인" : "주소 변경", { 주소: "서울 영등포구 양평동 300호" });
     const receipt = reship ? choose(chat, "회수·재발송 요청") : review;
-    assert.equal(row(receipt, "등록 배송 주소"), registered);
+    assert.equal(row(receipt, "이전 배송 주소"), registered);
     assert.equal(row(receipt, reship ? "받으실 주소" : "다음 배송 주소"), "서울 영등포구 양평동");
     assert.doesNotMatch(JSON.stringify(receipt.messages.at(-1)), /300호/);
   }
