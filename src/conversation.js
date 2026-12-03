@@ -392,6 +392,7 @@
   }
 
   function identifyingInput(field, value) {
+    if (["전달 요청 사항", "배송 변경 메모"].includes(field.label) && /(?:\d[\s-]*){7,}|[^\s@]+@[^\s@]+\.[^\s@]+/u.test(value)) return true;
     return /계약|주문|신청|접수/.test(field.label) && /(?:\d[\s-]*){7,}|^(?:CT|DL|ORD|APP|AS|ES|NC)[-\d]/i.test(value);
   }
 

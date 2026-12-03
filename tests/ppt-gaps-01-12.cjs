@@ -129,8 +129,10 @@ test('shared billing contract lookup shows one to four contracts and hands off a
   assert.match(item(change, '식기세척기'), /DWA-1000/);
   checkList(choose(single, '다른 계약 확인'), 'changeContract', ['식기세척기']);
   const unverifiedForMembership = single.start(2);
-  assert.equal(unverifiedForMembership.screen.id, 'lookupRetryExhausted');
-  assert.match(unverifiedForMembership.messages.at(-1).text, /본인 확인을 완료하지 못했어요/);
+  assert.equal(unverifiedForMembership.screen.id, 'S06');
+  assert.ok(unverifiedForMembership.actions.some(({ label }) => label === 'PASS 본인인증'));
+  assert.ok(unverifiedForMembership.actions.every(({ label }) => !label.endsWith(' 선택')));
+  checkList(pass(single), 'S02', ['직수 정수기', '공기청정기', '정수기 멤버십']);
 });
 
 test('move workflows route outsourced products before a visit can be booked', () => {

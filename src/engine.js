@@ -8,6 +8,11 @@
   const defaultPlaceholder = '메시지를 입력하세요';
   const auditFlows = window.SKIX_FLOW_OVERLAYS ?? {};
   const billingContractScreens = { 1: 'S02', 2: 'S02', 3: 'changeContract', 4: 'chargeContract', 5: 'arrearsContract', 7: 'S04' };
+  const billPaymentScopes = {
+    4: { S02: ['current'], chargeOtherPayer: ['current'], chargeAirCurrent: ['current'],
+      transferCurrentCharge: ['current'], chargePast: ['past'], chargeCombined: ['past', 'current'] },
+    5: { S04: ['past'], highArrearsPayment: ['past'], registeredAccountArrears: ['past'] }
+  };
   const demoBillingContractCounts = { '01000000012': 1, '01000000013': 5, '01000000014': 6 };
   const demoPenaltyCases = { '01000000022': 'packageTriple', '01000000023': 'crossPair' };
   const demoPaymentEditCases = {
@@ -581,7 +586,9 @@
     #transferPayment = {};
     #customerProfile;
     #editedPaymentMethods = {};
+    #settledBillPayments = new Map();
     #filterAddresses = new Map();
+    #serviceUpdates = new Map();
     static screeningCallback(message) {
       const text = normalize(String(message ?? ''));
       if (!/(?:구독|렌탈|계약).{0,25}심사|심사.{0,12}(?:구독|렌탈|계약)/u.test(text)) return false;
@@ -624,7 +631,9 @@
         this.#transferPayment = {};
         this.#customerProfile = { ...initialCustomerProfile };
         this.#editedPaymentMethods = {};
+        this.#settledBillPayments.clear();
         this.#filterAddresses.clear();
+        this.#serviceUpdates.clear();
       }
       this.history = [];
       this.messages = [{ role: 'bot', text: welcome }];
@@ -942,7 +951,12 @@
           screen.explicitActions = [action];
           screen.items = [item];
         }
+        if (this.scenario.no === 5 && screen.id === 'arrearsContract') {
+          screen.items = screen.items.map((item) => this.#settledBillPayments.get(this.billPaymentKey(item.title))?.past
+            ? { ...item, detail: item.detail.replace(/\d[\d,]*원 \(당월 미포함\)/u, '0원 (당월 미포함)') } : item);
+        }
       }
+      if (!properties.demo && [4, 5].includes(this.scenario.no) && this.continueAfterBillPayment(screen.id)) return;
       if (this.scenario.no === 42 && !properties.demo && ['s3', 'E7', 's4', 'optOutReason'].includes(screen.id)) {
         if (this.#membershipOptOut || screen.id !== 's3' && membershipOptOutDeadlinePassed()) {
           this.execute(this.#membershipOptOut ? 'optOutStatus' : 'optOutDeadline');
@@ -1000,6 +1014,11 @@
         return;
       }
       this.screen = screen;
+      if (!properties.demo && [8, 9].includes(this.scenario.no) && (screen.id === 'S05' || screen.bookingStage)
+        && !this.scheduleDates().length) {
+        this.execute('moveNoAppointments');
+        return;
+      }
       if (typeof screen.paymentAmount === 'number') {
         this.context.paymentAmount = screen.paymentAmount;
         this.context.paymentOptions = screen.id;
@@ -1014,7 +1033,8 @@
       }
       this.candidates = [];
       this.fields = this.buildFields(screen);
-      if (!this.fields.length && !properties.demo && this.#sessionIdentity && this.isReusablePass(screen.id)) {
+      if (!this.fields.length && !properties.demo && this.#sessionIdentity
+        && !this.context.billingIdentityMismatch && this.isReusablePass(screen.id)) {
         const targets = optionTargets[this.scenario.no]?.[screen.id] ?? [];
         const choices = screen.explicitActions
           ?? (screen.options ?? []).map((label, index) => [label, targets[index] ?? this.graphTarget(label)]);
@@ -1717,12 +1737,16 @@
       return this.context.deliveryProfile === 'multiple' ? deliveryOrders[key].type : this.context.deliveryType;
     }
 
+    deliveryOrderDate(key, today) {
+      return this.context.deliveryOrderEdits?.[key]?.date ?? offsetDate(today, deliveryOrders[key].days);
+    }
+
     deliveryItems({ address, date, key = this.context.deliveryOrderKey ?? this.deliveryOrderKeys()[0] } = {}) {
       const order = deliveryOrders[key];
       const type = this.deliveryOrderType(key);
       const previous = this.context.deliveryOrderEdits?.[key];
       const currentAddress = address || previous?.address;
-      const currentDate = date || previous?.date || offsetDate(estimateDateRange().today, order.days);
+      const currentDate = date || this.deliveryOrderDate(key, estimateDateRange().today);
       return [
         { title: '수령인', detail: '김○○' },
         { title: '수령인 연락처', detail: this.context.maskedPhone || maskNumber(demoPhone) },
@@ -1755,8 +1779,10 @@
         const field = visitEditFields[id];
         if (field) {
           const original = this.visitItems(visitKey);
+          const newAddress = id === 'S04' && this.context.modifiedAddress
+            ? [{ title: '새 방문주소', detail: neighborhood(this.context.modifiedAddress) }] : [];
           message.items = [...select(original, ['접수번호', '접수제품']),
-            ...select(original, [field]).map(({ title, detail }) => ({ title: `현재 ${title}`, detail })), ...message.items];
+            ...select(original, [field]).map(({ title, detail }) => ({ title: `현재 ${title}`, detail })), ...newAddress, ...message.items];
         } else if (id === 'S10' && this.context.visitEditBefore?.length) {
           message.items = [...message.items, ...this.context.visitEditBefore.map(({ title, detail }) => ({ title: `변경 전 ${title}`, detail }))];
         }
@@ -1822,6 +1848,35 @@
 
     recordPaymentEditEvent(event) {
       this.context.paymentEditEvents = [...(this.context.paymentEditEvents ?? []), event];
+    }
+
+    billPaymentKey(product = this.context.product) {
+      if (!this.#sessionIdentity || !this.context.billingVerified || !product) return '';
+      return normalize(this.#sessionIdentity.phone) + ':' + estimateDateRange().today.slice(0, 7) + ':' + product;
+    }
+
+    continueAfterBillPayment(screen) {
+      const no = this.scenario.no;
+      const settled = this.#settledBillPayments.get(this.billPaymentKey());
+      if (!settled) return false;
+      const paymentScope = billPaymentScopes[no][screen] ?? [];
+      const airRequest = no === 4 && ['airChargeDetails', 'paymentScope', 'chargeCombined'].includes(screen);
+      if (airRequest && settled.past !== settled.current) {
+        this.execute(settled.past ? 'chargeAirCurrent' : 'chargePast');
+        return true;
+      }
+      const paidDetail = no === 4
+        ? ['chargeDetails', 'electricChargeDetails'].includes(screen) && settled.current
+          || airRequest && settled.past && settled.current
+        : ['S02', 'airArrears', 'dishwasherArrears'].includes(screen) && settled.past;
+      const alreadyPaid = paymentScope.length > 0 && paymentScope.every((term) => settled[term]);
+      if (!paidDetail && !alreadyPaid) return false;
+      this.synthetic('이 대화에서 확인한 해당 요금은 이미 납부됐어요.', {
+        id: 'billPaymentAlreadySettled', kind: 'result',
+        items: [{ title: '납부 대상', detail: this.context.product }, { title: '납부 상태', detail: '납부 완료' }],
+        actions: [['다른 계약 보기', no === 4 ? 'chargeContract' : 'arrearsContract'], ['추가 문의', '$menu'], ['상담 종료', '$finish']]
+      });
+      return true;
     }
 
     finishPaymentEdit(source) {
@@ -1987,7 +2042,12 @@
         if (minimum > first) first = minimum;
         if (maximum < last) last = maximum;
       }
-      return Array.from({ length: 31 }, (_, index) => offsetDate(first, index)).filter((date) => date <= last);
+      const visit = this.context.serviceVisit;
+      const order = this.context.deliveryOrderKey;
+      const unavailableDate = no === 14 && visit && this.context.modifiedAddress && this.context.visitAddressNeedsDate
+        ? this.serviceVisitDate(visit) : no === 17 && order && this.context.modifiedAddress && this.deliveryOrderType() === 'reschedule'
+          ? this.deliveryOrderDate(order, today) : undefined;
+      return Array.from({ length: 31 }, (_, index) => offsetDate(first, index)).filter((date) => date <= last && date !== unavailableDate);
     }
 
     showSymptomStep(step) {
@@ -2421,7 +2481,8 @@
         return this.getState();
       }
       const method = this.passMethod(action.label);
-      if (method === 'PASS 본인인증' && this.isReusablePass(this.screen.id) && this.#sessionIdentity) {
+      if (method === 'PASS 본인인증' && this.isReusablePass(this.screen.id) && this.#sessionIdentity
+        && !this.context.billingIdentityMismatch) {
         this.completePass({ method, target: action.target, source: this.screen.id, failure: this.screen.auth?.failure });
       } else if (method) {
         this.openAuth(method, action.target);
@@ -2934,13 +2995,14 @@
         this.context.modifiedAddress = undefined;
         this.context.dateIso = undefined;
         this.context.date = undefined;
+        this.context.moveDate = undefined;
         this.context.visitEditBefore = undefined;
       }
       if (no === 17 && screen === 'requestedDeliveryDate') this.context.deliveryDateRequest = {
         reason: values['일정 변경 사유'] && receiptReason(values['일정 변경 사유']),
         note: values['배송 변경 메모'] && receiptReason(values['배송 변경 메모'])
       };
-      if (no === 17 && screen === 'S06') this.context.deliveryNote = values['전달 요청 사항'];
+      if (no === 17 && screen === 'S06') this.context.deliveryNote = receiptReason(values['전달 요청 사항']);
     }
 
     captureRouteMatches(label, values, editable = new Set(this.fields.filter((field) => !field.readonly).map((field) => field.label))) {
@@ -3000,6 +3062,16 @@
       return demoPaymentEditCases[normalize(this.#sessionIdentity.phone)];
     }
 
+    serviceUpdatesKey() {
+      const identity = this.#sessionIdentity;
+      return identity ? JSON.stringify([identity.name, normalize(identity.phone)]) : undefined;
+    }
+
+    rememberServiceUpdate(field) {
+      const key = this.serviceUpdatesKey();
+      if (key) this.#serviceUpdates.set(key, { ...this.#serviceUpdates.get(key), [field]: this.context[field] });
+    }
+
     applyVerifiedIdentity() {
       const { name, phone } = this.#sessionIdentity;
       const no = this.scenario.no;
@@ -3012,14 +3084,19 @@
       if (visitListScreens[no]) {
         this.context.sameDayVisit = digits === '01000000001';
         this.context.subscriptionVisit = digits === '01000000007';
-        this.context.visitProfile = { '01000000008': 'single', '01000000009': 'multiple' }[digits];
         this.context.visitAddressNeedsDate = digits === '01000000011';
+        this.context.visitProfile = digits === '01000000008' ? 'single'
+          : digits === '01000000009' || no === 14 && this.context.visitAddressNeedsDate ? 'multiple' : undefined;
+        const updates = this.#serviceUpdates.get(this.serviceUpdatesKey());
+        this.context.visitEdits = updates?.visitEdits;
+        this.context.cancelledVisits = updates?.cancelledVisits;
       }
       if ([16, 17].includes(no)) {
         this.context.deliveryProfile = digits === '01000000001' ? 'multiple' : undefined;
         this.context.deliveryType = { '01000000003': 'subscription', '01000000004': 'dispatched',
           '01000000006': 'created', '01000000007': 'package', '01000000009': 'unavailable',
           '01000000011': 'reschedule' }[digits];
+        this.context.deliveryOrderEdits = this.#serviceUpdates.get(this.serviceUpdatesKey())?.deliveryOrderEdits;
       }
     }
 
@@ -3074,6 +3151,7 @@
         // The demo contract holder and a service address's eligibility are separate checks.
         const changeDemo = billingLookup && no === 3 && this.demoPaymentEditCase();
         if (!this.isKnownSessionOwner() && !demoContractCount && !changeDemo && ![8, 9, 12].includes(no)) {
+          if (billingLookup) this.context.billingIdentityMismatch = true;
           const rejected = failure ?? authFailures[no]?.[source];
           if (rejected && rejected !== source) {
             this.execute(rejected);
@@ -3103,6 +3181,16 @@
       if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(target) && this.context.payment?.transactionDeclined) {
         this.execute('paymentTransactionFailed');
         return;
+      }
+      if ([4, 5].includes(no) && ['S07', 'installmentResult'].includes(target) && this.context.payment) {
+        const key = this.billPaymentKey();
+        const terms = billPaymentScopes[no][this.context.paymentOptions] ?? [];
+        if (key && terms.length) {
+          const settled = this.#settledBillPayments.get(key) ?? {};
+          if (terms.some((term) => settled[term]) && this.continueAfterBillPayment(this.context.paymentOptions)) return;
+          for (const term of terms) settled[term] = true;
+          this.#settledBillPayments.set(key, settled);
+        }
       }
       if (no === 28) this.saveCustomerChange(source, target);
       if (no === 4 && target === 'chargeContract' && this.context.carePaymentReturn) {
@@ -3220,13 +3308,13 @@
               id: '$handoff', kind: 'handoff', items: [...items, {
                 title: laterPhase ? '운영시간 안내' : '상담사 운영시간', detail: laterPhase ? '평일 09~18시' : '평일 09:00–18:00'
               }],
-              actions: [['서비스 접수', '@12'], ['상담사 전화 예약', '$callbackIntake'], ...(laterPhase ? [] : [['다른 문의', '$menu']])]
+              actions: [['서비스 접수', '@12'], ['상담사 전화 예약', '$callbackIntake']]
             });
           }
           break;
         }
         case '$chatHandoffReview':
-          if (no >= 18 && !counselorIsAvailable()) {
+          if (!counselorIsAvailable()) {
             this.execute('$handoff');
             break;
           }
@@ -3244,10 +3332,10 @@
         case '$callbackReview':
           this.synthetic('전화 상담 요청 내용을 확인했어요. 실제 예약 등록은 운영 환경에서 진행돼요.', {
             id: '$callbackReview', kind: 'result',
-            items: no >= 18 || this.context.handoffDetails?.length ? [
+            items: [
               { title: '전화 예약 연락처', detail: maskNumber(values['휴대폰 번호']) },
               ...(this.context.handoffDetails ?? [])
-            ] : [],
+            ],
             actions: [['다른 문의', '$menu'], ['상담 종료', '$finish']]
           });
           break;
@@ -3270,6 +3358,11 @@
           }
           this.context.auth = undefined;
           this.context.passFailures = 0;
+          if (this.context.billingIdentityMismatch && auth.method === 'PASS 본인인증'
+            && auth.target === billingLookupTarget(no) && this.isReusablePass(auth.source)) {
+            this.#sessionIdentity = { ...demoIdentity };
+            this.context.billingIdentityMismatch = false;
+          }
           this.completePass(auth);
           break;
         }
@@ -3664,7 +3757,9 @@
           this.execute(this.visitRequestEntry());
           break;
         case '$visitAddressSchedule':
-          this.execute(this.context.visitAddressNeedsDate ? 'moveDateForChange' : 'visitAddressConfirm');
+          if (this.context.visitAddressNeedsDate) {
+            this.execute(serviceVisits[this.context.serviceVisit]?.service ? 'moveDateForChange' : 'S04');
+          } else this.execute('visitAddressConfirm');
           break;
         case '$commitVisitChange': {
           const key = this.context.serviceVisit;
@@ -3676,6 +3771,7 @@
             if (this.context.serviceSymptom && screen === 'editSymptomConfirm') changed.symptom = this.context.serviceSymptom;
             if (values.연락요청번호) changed.phone = maskNumber(values.연락요청번호);
             this.context.visitEdits = { ...this.context.visitEdits, [key]: changed };
+            this.rememberServiceUpdate('visitEdits');
             const after = this.visitItems(key);
             this.context.visitEditBefore = before.filter(({ detail }, index) => detail !== after[index].detail);
           }
@@ -3688,6 +3784,7 @@
         case '$commitVisitCancellation':
           if (!this.context.cancellationReason || !this.context.serviceVisit) break;
           this.context.cancelledVisits = [...(this.context.cancelledVisits ?? []), this.context.serviceVisit];
+          this.rememberServiceUpdate('cancelledVisits');
           this.execute('S05');
           break;
         case '$changeVisitAddress':
@@ -3733,6 +3830,7 @@
           const previous = this.context.deliveryOrderEdits?.[key];
           this.context.deliveryOrderEdits = { ...this.context.deliveryOrderEdits,
             [key]: { address: address || previous?.address, date: date || previous?.date } };
+          this.rememberServiceUpdate('deliveryOrderEdits');
           this.recordDeliveryEvent('IF_AICC_P004');
           this.context.deliveryChange = { key, address, date, before, ...this.context.deliveryDateRequest };
           this.recordDeliveryEvent('IF_AICC_P021');

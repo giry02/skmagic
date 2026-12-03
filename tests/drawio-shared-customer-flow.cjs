@@ -84,6 +84,42 @@ test('CM-AUTH requires a separate confirmation for the later-phase verification 
   assert.notEqual(chat.choose('확인', { 인증번호: otp.verification.code }).smsApplicant?.stage, 'code');
 });
 
+test('CM-04 does not consume the PASS retry when a previously verified SMS identity cannot view billing', () => {
+  const { chat } = load('2026-12-03T00:00:00Z');
+  chat.start(13);
+  chat.choose('동의하고 계속');
+  const otp = chat.choose('인증번호 받기', { 이름: '김매직', '휴대폰 번호': '010-2222-4321' });
+  chat.choose('확인', { 인증번호: otp.verification.code });
+  const denied = chat.start(1);
+  assert.equal(denied.screen.id, 'S08');
+  assert.ok(denied.actions.some(({ label }) => label === 'PASS 본인인증'));
+  assert.ok(denied.actions.every(({ label }) => label !== '직수 정수기 선택'));
+
+  assert.equal(chat.choose('PASS 본인인증').screen.id, '$auth');
+  assert.equal(chat.choose('본인인증 확인').screen.id, 'S02');
+  const next = chat.start(2);
+  assert.equal(next.screen.id, 'S02');
+  assert.ok(next.actions.every(({ label }) => label !== 'PASS 본인인증'));
+});
+
+test('EN-01 rechecks the closing time during phase-one advisor confirmation and masks the callback number', () => {
+  const { chat, clock } = load('2026-12-03T08:59:00Z');
+  chat.start(13);
+  chat.choose('동의하고 계속');
+  const otp = chat.choose('인증번호 받기', { 이름: '김매직', '휴대폰 번호': '010-0000-0002' });
+  chat.choose('확인', { 인증번호: otp.verification.code });
+  assert.ok(chat.choose('상담사 연결').actions.some(({ label }) => label === '채팅 상담 연결 요청'));
+
+  clock.now = '2026-12-03T09:00:00Z';
+  const afterHours = chat.choose('채팅 상담 연결 요청');
+  assert.equal(afterHours.actions.map(({ label }) => label).join(', '), '서비스 접수, 상담사 전화 예약');
+  chat.choose('상담사 전화 예약');
+  const requested = chat.choose('전화 예약 요청', { '휴대폰 번호': '010-0000-6789' });
+  assert.equal(requested.messages.at(-1).items[0].detail, '010-••••-6789');
+  assert.doesNotMatch(JSON.stringify(requested.messages), /010-0000-6789/);
+  assert.equal(chat.choose('상담 종료').screen.kind, 'closed');
+});
+
 test('DS36 shows the same modeled pickup date in the notice and the change screen', () => {
   const { chat } = load('2026-12-02T04:00:00Z');
   chat.start(36);

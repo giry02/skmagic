@@ -28,7 +28,8 @@
   const paymentStatus = [
     ['결제정보 변경', '@3'], ['미납요금 조회', '@5'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
   ];
-  const paymentSchedule = [item('이체·결제 예정일', '매월 25일')];
+  const billingDay = 25;
+  const paymentSchedule = [item('이체·결제 예정일', '매월 ' + billingDay + '일')];
   const paymentDetailMenu = {
     '결제정보 변경': 'card',
     '위약금 문의': 'folder',
@@ -63,7 +64,16 @@
   ]);
   const resolved = (fallback, rules = []) => ({ resolve: { default: fallback, rules } });
   const today = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Seoul' }).format(new Date());
-  const paymentDay = Number(today.slice(-2));
+  const todayDay = Number(today.slice(-2));
+  const withinPaymentDate = todayDay === billingDay ? 'due' : todayDay < billingDay ? 'before' : 'past';
+  const monthlyUnpaidResult = (product, timing) => result({
+    before: '아직 이번 달 결제일 전이라 당월 요금이 납부되지 않았어요.',
+    due: '오늘은 결제일이에요. 이번 달 요금을 이미 납부하셨다면 결제내역이 시스템에 아직 반영되지 않았을 수 있어요.',
+    past: '결제일이 지났지만 이번 달 요금의 납부가 확인되지 않았어요. 자세한 결제 결과는 상담사에게 확인할 수 있어요.'
+  }[timing], [
+    ...(timing === 'before' ? [['추가 문의', '$menu'], ['상담 종료', '$finish']] : paymentStatus),
+    ['다른 계약 확인', 'monthlyPaymentList']
+  ], [item('납부 대상', product), item('당월 납부 상태', '납부 미완료'), ...paymentSchedule]);
   const penaltyDate = { label: '해약접수 예정일', type: 'date', sample: today, required: false, skipLabel: '오늘 기준으로 조회' };
   const choosePayment = (registered, oneTime) => [['등록 결제수단', registered], ['일회성 납부수단', oneTime], ['나가기', '$finish']];
   const platformPayment = (list, overdueCycles) => {
@@ -72,7 +82,7 @@
       ...notice(needsRegistration
         ? '네이버를 통해 구독 신청하신 경우 미납금 납부 전 결제정보 등록이 필요해요.'
         : '네이버를 통해 구독 신청하신 경우 네이버에서 납부해 주세요.', [
-        ...(needsRegistration ? [['결제정보 등록', '@3']] : []), ['목록으로', list], ['다른 문의', '$menu']
+        ...(needsRegistration ? [['결제정보 등록', '@3']] : []), ['목록으로', list], ...close
       ]), items: [item('미납 회차', `${overdueCycles}회`)],
       naverRegistrationRequired: needsRegistration
     };
@@ -97,18 +107,8 @@
           actions: [['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'monthlyPaymentList'], ['다른 문의', '$menu']],
           items: paidResultItems(waterPayment)
         },
-        S05: {
-          message: '결제일이 지났지만 이번 달 요금의 납부가 확인되지 않았어요. 자세한 결제 결과는 상담사에게 확인할 수 있어요.',
-          actions: [...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']],
-          items: [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'),
-            ...paymentSchedule]
-        },
-        S06: {
-          message: '오늘은 결제일이에요. 이번 달 요금을 이미 납부하셨다면 결제내역이 시스템에 아직 반영되지 않았을 수 있어요.',
-          actions: [...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']],
-          items: [item('납부 대상', '정수기 멤버십 · WPU-2000'), item('당월 납부 상태', '납부 미완료'),
-            item('이체·결제 예정일', `매월 ${paymentDay}일`)]
-        },
+        S05: monthlyUnpaidResult('전기레인지 · ERA-1000', 'past'),
+        S06: monthlyUnpaidResult('정수기 멤버십 · WPU-2000', withinPaymentDate),
         S07: paymentUnavailable('S01'),
         S08: { actions: [['PASS 본인인증', 'exampleLookup']], auth: { failure: 'S09' } },
         exampleLookup: resolved('S02'),
@@ -126,18 +126,16 @@
         waterPaymentStatus: resolved('S04'),
         monthlyPaymentList: choice('당월 납부 결과를 확인할 계약을 선택해 주세요.', [
           ['직수 정수기 선택', 'waterPaymentStatus'], ['공기청정기 선택', 'airPaymentStatus'],
-          ['정수기 멤버십 선택', 'S06'], ['전기레인지 선택', paymentDay < 25 ? 'paymentBefore' : paymentDay === 25 ? 'electricPaymentToday' : 'S05']
+          ['정수기 멤버십 선택', 'S06'], ['전기레인지 선택', {
+            before: 'paymentBefore', due: 'electricPaymentToday', past: 'S05'
+          }[withinPaymentDate]]
         ], [
           item('직수 정수기', 'WPU-1000 · 문래동 · 납부 완료'),
           item('공기청정기', 'ACL-1000 · 문래동 · 납부 미완료'), item('정수기 멤버십', 'WPU-2000 · 문래동 · 납부 미완료'),
           item('전기레인지', 'ERA-1000 · 문래동 · 납부 미완료')
         ]),
-        electricPaymentToday: result('오늘은 결제일이에요. 이미 납부하셨다면 아직 시스템에 반영되지 않았을 수 있어요.', [
-          ...paymentStatus, ['다른 계약 확인', 'monthlyPaymentList']
-        ], [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'), ...paymentSchedule]),
-        paymentBefore: result('아직 이번 달 결제일 전이라 당월 요금이 납부되지 않았어요.', [
-          ['다른 계약 확인', 'monthlyPaymentList'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
-        ], [item('납부 대상', '전기레인지 · ERA-1000'), item('당월 납부 상태', '납부 미완료'), ...paymentSchedule])
+        electricPaymentToday: monthlyUnpaidResult('전기레인지 · ERA-1000', 'due'),
+        paymentBefore: monthlyUnpaidResult('전기레인지 · ERA-1000', 'before')
       }
     },
     2: {
@@ -156,7 +154,7 @@
         membershipDetails: result('선택하신 정수기 멤버십의 이용 요금이에요.', [
           ['결제정보 변경', '@3'], ['위약금 조회', '@7'], ['다른 계약 확인', 'S02'], ['추가 문의', '$menu'], ['상담 종료', '$finish']
         ], [item('정수기 멤버십', '제품코드 WPU-2000\n사용자 주소 서울 영등포구 문래동'),
-          item('결제정보', `신용카드 자동납부\n신한카드 · ••••-••••-••••-1234\n매월 ${paymentDay}일`),
+          item('결제정보', '신용카드 자동납부\n신한카드 · ••••-••••-••••-1234\n매월 ' + billingDay + '일'),
           item('계약기간', '계약일 2025.11.01\n계약종료일 2030.10.31\n의무사용기간 36개월\n전체계약기간 60개월\n사용개월수 13개월'),
           item('멤버십료', '월 16,900원'), item('미납금(당월 미포함)', '0원'), item('당월 요금 납부 여부', '납부 미완료')]),
         S05: paymentUnavailable('S01'),
@@ -253,8 +251,8 @@
         S04: { fields: cardFields, items: [item('할부 기간', '일시불'), item('납부 금액', '[납부 금액]')] },
         S05: { fields: transferFields, items: [item('납부 금액', '[납부 금액]')] },
         S06: { message: '가상계좌를 발급받을 은행을 선택하고 안내를 받을 휴대폰 번호를 입력해 주세요.', fields: [bank, 'phone'], items: [item('납부 금액', '[납부 금액]')] },
-        S07: { message: '[납부 금액]이 납부됐어요. 아래에서 처리 결과를 확인해 주세요.', items: [item('처리 상태', '납부 완료'), item('납부 금액', '[납부 금액]')], actions: [['다른 계약 보기', 'chargeContract'], ['다른 문의', '$menu']] },
-        S07V: { actions: [['다른 계약 보기', 'chargeContract'], ['다른 문의', '$menu']] },
+        S07: { message: '[납부 금액]이 납부됐어요. 아래에서 처리 결과를 확인해 주세요.', items: [item('처리 상태', '납부 완료'), item('납부 금액', '[납부 금액]')], actions: [['다른 계약 보기', 'chargeContract'], ...close] },
+        S07V: { actions: [['다른 계약 보기', 'chargeContract'], ...close] },
         S09: { actions: [['다른 계약 보기', 'chargeContract'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']] },
         chargeContract: {
           ...choice('납부할 계약을 선택해 주세요.', [
@@ -280,6 +278,11 @@
         paymentScope: choice('공기청정기의 지난 미납요금과 이번 달 요금이 남아 있어요. 납부할 범위를 선택해 주세요.', [
           ['미납요금만 납부', 'chargePast'], ['미납요금과 당월 요금 납부', 'chargeCombined'], ['다른 계약 확인', 'chargeContract']
         ], [item('미납요금만 납부', '59,700원'), item('미납요금과 당월 요금 납부', '79,600원')]),
+        chargeAirCurrent: {
+          ...choice('공기청정기의 지난 미납요금은 이 대화에서 납부를 확인했어요. 이번 달 요금만 납부할 수 있어요. ' + invoiceWarning,
+            choosePayment('$savedPicker', 'receiptPaymentMethods'), [item('납부 금액', '[납부 금액]')]),
+          paymentAmount: 19900, registeredPayment: 'account'
+        },
         chargePast: { ...choice('계약의 지난 미납요금 전체를 납부해요. ' + invoiceWarning, choosePayment('$savedPicker', 'receiptPaymentMethods'), [item('납부 금액', '[납부 금액]')]), paymentAmount: 59700, registeredPayment: 'account' },
         chargeCombined: { ...choice('지난 미납요금과 이번 달 요금을 함께 납부해요. ' + invoiceWarning, choosePayment('$savedPicker', 'receiptPaymentMethods'), [item('납부 금액', '[납부 금액]')]), paymentAmount: 79600, registeredPayment: 'account' },
         chargePaid: result('비데의 이번 달 요금은 이미 납부됐어요.', [
@@ -313,8 +316,8 @@
         S05: { fields: cardFields, items: [item('할부 기간', '일시불'), item('납부 금액', '[납부 금액]')] },
         S05T: { fields: transferFields, items: [item('납부 금액', '[납부 금액]')] },
         S06: { message: '가상계좌를 발급받을 은행을 선택하고 안내를 받을 휴대폰 번호를 입력해 주세요.', fields: [bank, 'phone'], items: [item('납부 금액', '[납부 금액]')] },
-        S07: { message: '미납요금 [납부 금액]이 납부됐어요.', items: [item('처리 상태', '납부 완료'), item('납부 금액', '[납부 금액]')], actions: [['다른 계약 보기', 'arrearsContract'], ['다른 문의', '$menu']] },
-        S08: { actions: [['다른 계약 보기', 'arrearsContract'], ['다른 문의', '$menu']] },
+        S07: { message: '미납요금 [납부 금액]이 납부됐어요.', items: [item('처리 상태', '납부 완료'), item('납부 금액', '[납부 금액]')], actions: [['다른 계약 보기', 'arrearsContract'], ...close] },
+        S08: { actions: [['다른 계약 보기', 'arrearsContract'], ...close] },
         S09: { actions: [['다른 계약 보기', 'arrearsContract'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']] },
         arrearsContract: {
           ...choice('미납요금을 조회할 계약을 선택해 주세요.', [
@@ -422,6 +425,7 @@
     ['다시 확인하기', '$retryVisitApplicant'], ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
   ]);
   const unsupportedAddress = { fields: ['주소'], match: '^해외(?:\\s*(?:배송|주소))?$' };
+  const overseasAddress = { fields: ['주소'], match: '^해외(?:\\s+.*|배송|주소)?$' };
   const close = [['다른 문의', '$menu'], ['상담 종료', '$finish']];
   const closeVisit = [['추가 문의', '$menu'], ['상담 종료', '$finish']];
   const unrestrictedService = [['다른 분리·재설치 접수', '@8'], ['고장 상담', '@11'], ['추가 문의', '$menu']];
@@ -464,6 +468,9 @@
       patterns: { 이름: '^김매직$', '휴대폰 번호': '^01000000004$',
         '제품명 또는 모델명': '^(?:비데(?:\\s*[·-]?\\s*BID-1000)?|BID-1000)$', '주소': '^(?:서울(?:특별시)?\\s*)?영등포구\\s*문래동$' } });
     const alternateOwner = { fields: ['휴대폰 번호'], match: '^010-?0000-?0006$' };
+    const pairedSubscriber = verifiedServiceRule('pairPass', '0004|0006');
+    pairedSubscriber.fields.push('제품명 또는 모델명');
+    pairedSubscriber.patterns['제품명 또는 모델명'] = '^(?:직수\\s*정수기(?:\\s+WPU-1000)?|WPU-1000)$';
     const consent = (target, confirmed) => choice('접수하신 제품의 사용자와 계약자가 같아요. 계약자 주소도 함께 변경할까요?', [['네', confirmed], ['아니오', target]]);
     const splitAuth = {
       ...choice('분리와 재설치를 함께 접수할 수 있어요. 휴대폰으로 신청자를 확인해 주세요.', [['휴대폰 확인', '$auditSms']]),
@@ -525,6 +532,9 @@
           ['접수내역 보기', '@13'], ['새로 접수하기', isSplit ? 'S05' : '$checkCustomReinstallEquipment'], ['상담사 연결', '$handoff']
         ]),
         customAddressUnavailable: visitUnavailable('customMoveAddress'),
+        moveNoAppointments: handoff('예약 가능한 방문일자가 없어요. 서비스 접수를 계속하려면 상담사에게 문의해 주세요.', [
+          ['상담사 연결', '$handoff']
+        ]),
         S05: {
           message: (isSplit ? '이사 예정일 전날까지 방문할 수 있는 날짜를 선택해 주세요.' : '새 주소에서 재설치할 수 있는 날짜를 선택해 주세요.') +
             ' 제품 운반은 별도로 준비해 주세요. 실제 비용은 제품과 설치 환경에 따라 달라질 수 있어요.',
@@ -569,9 +579,9 @@
         pairInstallAddress: field('이사 후 재설치할 주소와 방문 정보를 입력해 주세요. 분리 접수 주소와 별도로 확인해요.', [
           'address', visitPhone
         ], [['주소 검색', '$address'], ['예약 가능일자 확인', 'pairInstallCheck'], ['뒤로', 'pairSplitSchedule']], { lookupOnSubmit: true }),
-        pairInstallCheck: { resolve: { default: 'pairPass', rules: [
+        pairInstallCheck: { resolve: { default: 'pairValveCheck', rules: [
           { ...unsupportedAddress, target: 'pairInstallUnavailable' },
-          { fields: ['휴대폰 번호'], match: '^010-?0000-?0000$', target: 'pairValveCheck' }
+          pairedSubscriber
         ] } },
         pairInstallUnavailable: visitUnavailable('pairInstallAddress'),
         pairPass: { ...choice('구독 제품의 새 방문 주소를 확인하려면 PASS 인증이 필요해요.', [
@@ -617,8 +627,9 @@
           actions: [['명의변경 신청 서류', 'transferDocuments'], ['명의변경 신청하기', 'S01'], ['다른 문의', '$menu']]
         },
         S04: {
-          message: '명의변경 전 납부할 금액을 확인해 주세요.',
-          actions: [['미납요금 조회·납부', '@5'], ['당월 요금 납부', '@4'], ['뒤로', 'S03']],
+          message: '납부할 요금이 남아 있으면 명의변경 전에 납부해 주세요. 지금 진행하시겠어요?',
+          actions: [['미납요금 조회·납부', '@5'], ['당월 요금 납부', '@4'],
+            ['지금은 납부하지 않아요', '$handoff'], ['뒤로', 'S03']],
           items: [item('명의변경 대상', '공기청정기 · ACL-1000 · 서울 영등포구 문래동'),
             item('미납금(당월 미포함)', '59,700원'), item('당월 요금', '19,900원')]
         },
@@ -671,13 +682,13 @@
         ], [item('대상 계약', '식기세척기 · DWA-2000'), item('후속 안내 대상', '현재 계약자'), item('전달 방법', '알림톡')]),
         S05: {
           message: '패키지 할인 계약은 일부 제품만 명의변경하면 할인 반환금이 발생하고 묶음 제품의 구독료가 오를 수 있어요. 명의변경을 원하시면 상담사에게 문의해 주세요.',
-          actions: [['상담사 연결', '$handoff'], ['다른 계약 선택', 'S03']]
+          actions: [['상담사 연결', '$handoff'], ['명의변경 신청 안 함', '$menu'], ['다른 계약 선택', 'S03']]
         },
         transferPrepaid: handoff('선납 할인이 적용 중인 계약은 그대로 명의변경을 신청할 수 없어요. 선납 취소와 할인 반환 조건은 상담사에게 문의해 주세요.', [
           ['상담사 연결', '$handoff'], ['다른 계약 선택', 'S03']
         ]),
         transferCrossPackage: handoff('크로스 패키지 할인 계약을 명의변경하면 할인 반환금이 발생하고 연결된 제품들의 구독료가 오를 수 있어요. 명의변경을 원하시면 상담사에게 문의해 주세요.', [
-          ['상담사 연결', '$handoff'], ['다른 계약 선택', 'S03']
+          ['상담사 연결', '$handoff'], ['명의변경 신청 안 함', '$menu'], ['다른 계약 선택', 'S03']
         ]),
         S06: { fields: [], kind: 'choice', message: '명의를 넘겨받을 분의 유형을 선택해 주세요.', actions: [
           ['개인', 'transfereePersonal'], ['개인사업자', 'transfereeBusiness'],
@@ -737,7 +748,8 @@
           ['직수 정수기 명의변경 신청 선택', '$reviewTransferCancellation'], ['다른 접수번호 입력', 'transferCancelNumber'], ['뒤로', 'transferPurpose']
         ], [item('직수 정수기 명의변경 신청', 'NC-261125-001 · WPU-1000 · 신청 접수')]),
         transferCancelEmpty: notice('취소할 수 있는 진행 중 신청이 없어요. 다른 접수번호가 있으시면 확인해 주세요.', [
-          ['다른 접수번호 입력', 'transferCancelNumber'], ['신청 상태 확인', 'transferStatusList'], ['뒤로', 'transferPurpose']
+          ['상담사 연결', '$handoff'], ['다른 접수번호 입력', 'transferCancelNumber'],
+          ['신청 상태 확인', 'transferStatusList'], ['뒤로', 'transferPurpose']
         ]),
         transferCancelNumber: field('확인할 명의변경 접수번호를 입력해 주세요.', [
           { label: '명의변경 접수번호', placeholder: '접수번호 입력', sample: 'NC-261125-099' }
@@ -771,13 +783,10 @@
         S02: { items: [] },
         S04: {
           message: '긴급한 증상으로 확인돼요. 빠른 조치를 위해 상담사에게 연결해 드릴까요? 상담 운영시간 외에는 연결이 어려울 수 있어요.',
-          actions: [['상담사 연결', '$handoff'], ['서비스 접수', '@12'], ['운영시간 외 전화 상담', 'S07']]
+          actions: [['상담사 연결', '$handoff'], ['서비스 접수', '@12']]
         },
         S05: { addActions: [['서비스 접수', '@12'], ['상담사 연결', '$handoff']] },
-        S07: {
-          message: '상담 운영시간 외에는 전화 상담을 예약하실 수 있어요.',
-          actions: [['상담사 전화 예약', 'callback'], ['다른 문의', '$menu']]
-        },
+        S07: { resolve: { default: '$handoff' } },
         unlistedProduct: field('제품군과 모델명을 입력해 주세요. 확인이 어려우면 제품을 다시 찾거나 상담에서 확인할 수 있어요.', ['product'], [
           ['제품 확인', '$identifyServiceProduct'], ['뒤로', 'S01']
         ], { lookupOnSubmit: true }),
@@ -785,10 +794,6 @@
           { label: '모델명', placeholder: '제품 모델명 입력', sample: 'BID-1000' }
         ], [['모델명 확인', 'S02'], ['뒤로', 'S02']], { lookupOnSubmit: true }),
         customSymptom: field('어떤 증상인지 알려 주세요.', ['symptom'], [['증상 확인', '$symptom'], ['뒤로', 'S02']], { lookupOnSubmit: true }),
-        callback: field('전화 상담을 받을 연락처를 입력해 주세요.', ['phone'], [
-          ['예약 요청', 'callbackResult'], ['뒤로', 'S07']
-        ]),
-        callbackResult: result('전화 상담 예약 요청을 확인했어요.', close)
       }
     },
     12: {
@@ -883,8 +888,10 @@
           verifiedServiceRule('S07', '0002', false), verifiedServiceRule('S06', '0003', false),
           verifiedVisitRule('$visitResults')
         ] } },
-        S03: { message: '선택하신 AS 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
-        S04: { message: '선택하신 분리·재설치 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.', addActions: [['방문 전 연락 요청', '@34']] },
+        S03: { message: '선택하신 AS 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.',
+          actions: [['접수취소', '@15'], ['접수내용 변경', '@14'], ['방문 전 연락 요청', '@34']] },
+        S04: { message: '선택하신 분리·재설치 접수 내역이에요. 방문 당일 오전 10시 전에 담당 매니저가 연락해 방문 시간을 조율해요.',
+          actions: [['접수취소', '@15'], ['접수내용 변경', '@14'], ['방문 전 연락 요청', '@34']] },
         S05: noMatch(),
         S06: { message: '예정된 방문 서비스를 찾을 수 없어요.', actions: [['AS 방문 접수', '@12'], ...closeVisit] },
       }
@@ -904,7 +911,7 @@
           ['방문주소', '$changeVisitAddress'], ['방문예정일', 'moveDateForChange'], ['접수 증상', '$editSymptom'], ['방문 연락처', '$editPhone']
         ] },
         S03: { lookupOnSubmit: true, actions: [['주소 확인', 'visitAddressCheck'], ['나가기', 'S02']] },
-        visitAddressCheck: { resolve: { default: '$visitAddressSchedule', rules: [{ ...unsupportedAddress, target: 'S08' }] } },
+        visitAddressCheck: { resolve: { default: '$visitAddressSchedule', rules: [{ ...overseasAddress, target: 'S08' }] } },
         visitAddressConfirm: choice('입력한 주소로 방문지를 변경할까요?', [
           ['방문주소 변경 요청', '$commitVisitChange'], ['주소 다시 입력', 'S03'], ['나가기', 'S02']
         ], [item('새 방문주소', '[확인할 새 주소]')]),
@@ -997,7 +1004,7 @@
           { label: '배송 주소', placeholder: '도로명 또는 지번과 상세주소', sample: '서울 영등포구 문래동' }
         ], [['주소 확인', '$checkDeliveryAddress'], ['나가기', '$deliveryOrder']], { lookupOnSubmit: true }),
         deliveryAddressCheck: { resolve: { default: '$deliveryAddressSchedule', rules: [
-          { ...unsupportedAddress, fields: ['배송 주소'], target: 'S09' }
+          { ...overseasAddress, fields: ['배송 주소'], target: 'S09' }
         ] } },
         deliveryAddressConfirm: choice('입력한 주소로 배송지를 변경할까요?', [
           ['배송주소 변경 요청', '$commitDeliveryChange'], ['주소 다시 입력', 'S04'], ['나가기', '$deliveryOrder']
@@ -1084,7 +1091,7 @@
   overlays[12].screens.S01.addActions = [['긴급 증상 안내', 'urgentCase']];
   overlays[12].screens.urgentCase = {
     kind: 'handoff', message: '빠른 확인이 필요한 증상은 상담사 안내를 이용해 주세요. 상담 운영시간 외에는 연결이 어려울 수 있어요.',
-    actions: [['상담사 연결', '$handoff'], ['전화 상담 예약 안내', '@11'], ['뒤로', 'S01']]
+    actions: [['상담사 연결', '$handoff'], ['뒤로', 'S01']]
   };
 })();
 
@@ -1184,7 +1191,7 @@
       kind: 'exception', demo: true,
       message: '납부 요청을 처리하지 못했어요. 이 요청으로 결제된 금액은 없어요.',
       items: [item('처리 상태', '납부 실패'), item('요청 금액', '[납부 금액]')],
-      actions: [['다른 계약 보기', no === 4 ? 'chargeContract' : 'arrearsContract'], ['추가 문의', '$menu']]
+      actions: [['다른 계약 보기', no === 4 ? 'chargeContract' : 'arrearsContract'], ['추가 문의', '$menu'], ['상담 종료', '$finish']]
     };
   }
 })();

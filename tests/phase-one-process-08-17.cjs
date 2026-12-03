@@ -78,6 +78,57 @@ test('08 and 09 let sole proprietors verify a paired booking without exposing th
   }
 });
 
+test('SR-08 shows the no-appointment notice without a scheduling action for an empty move window', () => {
+  const chat = begin(8);
+  choose(chat, '분리 접수');
+  verify(chat, '010-0000-1234');
+  choose(chat, '직수 정수기 선택');
+  choose(chat, '이사 예정');
+  const tomorrow = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' })
+    .format(new Date(Date.now() + 86400000));
+  choose(chat, '다음', { '이사 예정일': tomorrow });
+  choose(chat, '등록 주소 사용');
+  const unavailable = choose(chat, '예약 가능일자 확인', { '서비스 당일 연락받으실 휴대폰 번호': '010-0000-5678' });
+  assert.equal(unavailable.screen.id, 'moveNoAppointments');
+  assert.match(unavailable.messages.at(-1).text, /예약 가능한 방문일자가 없어요/);
+  assert.equal(unavailable.actions.map(({ label }) => label).join(), '상담사 연결');
+});
+
+test('SR-09 offers contract address changes in a paired booking only for the recorded subscription product', () => {
+  for (const [name, model, expected] of [
+    ['이매직', '식기세척기 DWA-2000', 'pairInstallSchedule'],
+    ['김매직', '식기세척기 DWA-2000', 'pairInstallSchedule'],
+    ['김매직', '직수 정수기 WPU-1000', 'pairAddressConsent']
+  ]) {
+    const chat = begin(9);
+    choose(chat, '분리·재설치 접수');
+    choose(chat, '휴대폰 확인');
+    verify(chat, '010-0000-1234', name);
+    choose(chat, '이사·이동 완료');
+    const visitPhone = '010-0000-5678';
+    const options = choose(chat, '예약 가능일자 확인', {
+      '제품명 또는 모델명': model, 주소: '서울 영등포구 문래동', '서비스 당일 연락받으실 휴대폰 번호': visitPhone,
+    });
+    chat.choose(options.actions.find(({ label }) => /\d+월.*선택/.test(label)).id);
+    const installed = choose(chat, '예약 가능일자 확인', {
+      주소: '서울 마포구 공덕동', '서비스 당일 연락받으실 휴대폰 번호': visitPhone,
+    });
+    assert.equal(installed.screen.id, expected);
+  }
+});
+
+test('TR-02 routes both urgent entries through the shared operating-hours handoff', () => {
+  const diagnosis = begin(11);
+  choose(diagnosis, '정수기 선택');
+  choose(diagnosis, '증상 직접 입력');
+  const urgent = choose(diagnosis, '증상 확인', { '접수 증상': '타는 냄새가 나요' });
+  assert.equal(urgent.actions.map(({ label }) => label).join(), '상담사 연결,서비스 접수');
+  const booking = begin(12);
+  const shortcut = choose(booking, '긴급 증상 안내');
+  assert.equal(shortcut.actions.map(({ label }) => label).join(), '상담사 연결,뒤로');
+  assert.equal(choose(booking, '상담사 연결').screen.id, '$handoff');
+});
+
 test('08 and 09 match duplicate product and address before handing the exact record to 13', () => {
   for (const [no, startLabel, record] of [[8, '분리 접수', 'ES-261125-003'], [9, '재설치 접수', 'ES-261125-002']]) {
     for (const [address, route] of [['서울 영등포구 신길동', 'S05'], ['서울 영등포구 문래동', 'customMoveDuplicate']]) {
@@ -120,6 +171,24 @@ test('10 routes the non-direct and unavailable known applications before transfe
   assert.equal(preview.fields.length, 0);
   assert.equal(detail(preview, '후속 안내 대상'), '현재 계약자');
   assert.equal(detail(choose(chat, '명의변경 접수 요청'), '전달 방법'), '알림톡');
+});
+
+test('OC-02 and OC-06 offer counseling when payment is declined or no cancellable transfer remains', () => {
+  const chat = begin(10);
+  choose(chat, '명의변경 신청');
+  choose(chat, 'PASS 본인인증');
+  choose(chat, '본인인증 확인');
+  choose(chat, '공기청정기 선택');
+  assert.equal(choose(chat, '지금은 납부하지 않아요').screen.id, '$handoff');
+
+  chat.start(10);
+  choose(chat, '신청 취소');
+  choose(chat, '직수 정수기 명의변경 신청 선택');
+  choose(chat, '취소 요청');
+  chat.start(10);
+  const empty = choose(chat, '신청 취소');
+  assert.equal(empty.screen.id, 'transferCancelEmpty');
+  assert.equal(choose(chat, '상담사 연결').screen.id, '$handoff');
 });
 
 test('12 checks the exact diagnosed model and symptom before reusing 13 service details', () => {
@@ -274,4 +343,71 @@ test('17 discards an abandoned address when the customer starts a separate date 
   const completed = choose(chat, '확인');
   assert.equal(detail(completed, '배송지'), detail(original, '배송지'));
   assert.equal(detail(completed, '변경 전 배송지'), undefined);
+});
+
+test('14 only asks for a move date on the address-change route for separation/reinstallation', () => {
+  const change = (product) => {
+    const chat = begin(14);
+    verify(chat, '010-0000-0011');
+    choose(chat, product);
+    choose(chat, '접수내용 변경');
+    const originalDate = detail(chat.getState(), '방문 예정일');
+    choose(chat, '방문주소');
+    const unavailable = choose(chat, '주소 확인', { 주소: '해외 미국 뉴욕' });
+    assert.equal(unavailable.screen.id, 'S08');
+    choose(chat, '주소 다시 입력');
+    const next = choose(chat, '주소 확인', { 주소: '서울 종로구 청계천로 85' });
+    return { chat, next, originalDate };
+  };
+
+  const as = change('직수 정수기 접수 선택');
+  assert.equal(as.next.screen.id, 'S04');
+  assert.equal(detail(as.next, '새 방문주소'), '서울 종로구');
+  assert.ok(!as.next.actions.some(({ label }) => label === as.originalDate + ' 선택'));
+  const day = as.next.actions.find(({ label }) => /일\([월화수목금토일]\) 선택$/u.test(label));
+  assert.ok(day);
+  choose(as.chat, day.label);
+  assert.equal(detail(choose(as.chat, '변경 요청'), '방문 주소'), '서울 종로구');
+
+  const split = change('비데 분리 접수 선택');
+  assert.equal(split.next.screen.id, 'moveDateForChange');
+  assert.equal(split.next.fields[0].label, '이사 예정일');
+});
+
+test('13 and 15 preserve a cancellation on a fresh lookup by the verified applicant only', () => {
+  const chat = begin(15);
+  verify(chat, '010-0000-1234');
+  choose(chat, '직수 정수기 접수 선택');
+  choose(chat, '접수취소');
+  choose(chat, '기타');
+  assert.equal(detail(choose(chat, '취소 요청'), '접수번호'), 'AS-261125-001');
+  assert.equal(detail(chat.start(13), '접수번호'), 'ES-261125-002');
+
+  chat.reset();
+  chat.start(13);
+  const fresh = verify(chat, '010-0000-0008');
+  assert.equal(detail(fresh, '접수번호'), 'AS-261125-001');
+});
+
+test('17 applies only a reachable address and keeps the masked update for fresh 16 lookups', () => {
+  const chat = begin(17);
+  verify(chat, '010-0000-1234');
+  choose(chat, '직수 정수기 주문 선택');
+  choose(chat, '배송주소 수정');
+  const unavailable = choose(chat, '주소 확인', { '배송 주소': '해외 미국 뉴욕' });
+  assert.equal(unavailable.screen.id, 'S09');
+  choose(chat, '주소 다시 입력');
+  choose(chat, '주소 확인', { '배송 주소': '서울 종로구 청계천로 85' });
+  const changed = choose(chat, '배송주소 변경 요청');
+  assert.equal(detail(changed, '배송지'), '서울 종로구 •••');
+
+  chat.start(16);
+  assert.equal(detail(choose(chat, '직수 정수기 주문 선택'), '배송지'), '서울 종로구 •••');
+
+  chat.start(17);
+  choose(chat, '직수 정수기 주문 선택');
+  choose(chat, '설치마스터 전달 요청');
+  const memo = choose(chat, '전달 요청', { '전달 요청 사항': '010-1234-5678로 연락해 주세요.' });
+  assert.equal(detail(memo, '요청사항'), '••••-5678로 연락해 주세요.');
+  assert.doesNotMatch(JSON.stringify(memo.messages), /010-1234-5678/);
 });

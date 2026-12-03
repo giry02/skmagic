@@ -98,6 +98,7 @@ test('payment rejection after approval has a separate result and PASS failure ca
     assert.equal(details(failure)['요청 금액'], amount);
     assert.equal(details(failure).현금영수증, undefined);
     assert.match(details(failure)['납부 방법'], /••••-••••-0021/);
+    assert.ok(failure.actions.some(({ label }) => label === '상담 종료'));
     assert.equal(choose(chat, '다른 계약 보기').screen.id, no === 4 ? 'chargeContract' : 'arrearsContract');
   }
 
@@ -110,6 +111,56 @@ test('payment rejection after approval has a separate result and PASS failure ca
   choose(card, '신한카드');
   choose(card, 'PASS 본인인증', { 카드번호: '0000000000000021', 유효기간: '12 / 30', 생년월일: '900101' });
   assert.equal(choose(card, '본인인증 확인').screen.id, 'paymentTransactionFailed');
+});
+
+test('confirmed payments prevent a duplicate and retain only the unpaid portion across 04 and 05', () => {
+  const water = createChat(25);
+  open(water, 4);
+  choose(water, '직수 정수기 선택');
+  choose(water, '요금 납부');
+  choose(water, '등록 결제수단');
+  choose(water, '신한카드 선택');
+  choose(water, 'PASS 본인인증');
+  assert.equal(choose(water, '본인인증 확인').screen.id, 'S07');
+  choose(water, '다른 계약 보기');
+  const paid = choose(water, '직수 정수기 선택');
+  assert.equal(paid.screen.id, 'billPaymentAlreadySettled');
+  assert.equal(details(paid)['납부 상태'], '납부 완료');
+  assert.ok(!paid.actions.some(({ label }) => label === '요금 납부'));
+
+  const air = createChat(25);
+  chooseAirPay(air, 5);
+  choose(air, '일회성 납부수단');
+  choose(air, '실시간 계좌이체');
+  choose(air, '신청 안 함');
+  choose(air, 'PASS 전자서명', { 은행: '신한은행', 계좌번호: '000000001234', 생년월일: '900101' });
+  assert.equal(choose(air, '전자서명 확인').screen.id, 'S07');
+  assert.match(details(choose(air, '다른 계약 보기')).공기청정기, /0원 \(당월 미포함\)/);
+  assert.equal(choose(air, '공기청정기 선택').screen.id, 'billPaymentAlreadySettled');
+  air.start(4);
+  const currentOnly = choose(air, '공기청정기 선택');
+  assert.equal(currentOnly.screen.id, 'chargeAirCurrent');
+  assert.equal(details(currentOnly)['납부 금액'], '19,900원');
+  choose(air, '등록 결제수단');
+  choose(air, 'KB국민은행 선택');
+  choose(air, 'PASS 전자서명');
+  choose(air, '전자서명 확인');
+  choose(air, '다른 계약 보기');
+  assert.equal(choose(air, '공기청정기 선택').screen.id, 'billPaymentAlreadySettled');
+});
+
+test('virtual account issuance leaves the selected bill payable', () => {
+  const chat = createChat(25);
+  chooseAirPay(chat, 4);
+  choose(chat, '일회성 납부수단');
+  choose(chat, '가상계좌');
+  choose(chat, '신청 안 함');
+  const issued = choose(chat, '가상계좌 발급', { 은행: '신한은행', '휴대폰 번호': '010-0000-7788' });
+  assert.equal(details(issued)['납부 상태'], '입금 대기');
+  choose(chat, '다른 계약 보기');
+  const selected = choose(chat, '공기청정기 선택');
+  assert.equal(selected.screen.id, 'airChargeDetails');
+  assert.ok(selected.actions.some(({ label }) => label === '요금 납부'));
 });
 
 test('the package triple and cross-package pair show their respective affected products', () => {
@@ -153,7 +204,7 @@ test('the package triple and cross-package pair show their respective affected p
 
 test('current month list shows statuses and an unsettled contract branches by payment date', () => {
   for (const [day, expected, guidance] of [
-    [24, 'paymentBefore', /결제일 전/], [25, 'electricPaymentToday', /아직 시스템에 반영되지/], [26, 'S05', /결제일이 지났지만/]
+    [24, 'paymentBefore', /시스템에 아직 반영되지|결제일 전/], [25, 'electricPaymentToday', /시스템에 아직 반영되지/], [26, 'S05', /결제일이 지났지만/]
   ]) {
     const chat = createChat(day);
     open(chat, 1);
@@ -173,13 +224,14 @@ test('current month list shows statuses and an unsettled contract branches by pa
 });
 
 test('same-day unsettled membership and older arrears remain distinct reachable paths', () => {
-  const chat = createChat(30);
+  const chat = createChat(25);
   assert.equal(chat.submit('당월 납부 결과 확인').scenario.no, 1);
   choose(chat, 'PASS 본인인증');
   assert.equal(choose(chat, '본인인증 확인').screen.id, 'monthlyPaymentList');
   const pending = choose(chat, '정수기 멤버십 선택');
   assert.equal(pending.screen.id, 'S06');
   assert.equal(details(pending)['납부 대상'], '정수기 멤버십 · WPU-2000');
+  assert.equal(details(pending)['이체·결제 예정일'], '매월 25일');
   assert.match(pending.messages.at(-1).text, /아직 반영되지/);
   choose(chat, '다른 계약 확인');
   const overdue = choose(chat, '공기청정기 선택');
@@ -188,11 +240,24 @@ test('same-day unsettled membership and older arrears remain distinct reachable 
   assert.match(details(overdue)['청구·납부'], /59,700원/);
 });
 
+test('unsettled membership uses its fixed schedule before and after payment day', () => {
+  for (const [day, guidance] of [[24, /결제일 전/], [26, /결제일이 지났지만/]]) {
+    const chat = createChat(day);
+    open(chat, 1);
+    choose(chat, '당월 납부 결과 조회');
+    const status = choose(chat, '정수기 멤버십 선택');
+    assert.match(status.messages.at(-1).text, guidance);
+    assert.equal(details(status)['이체·결제 예정일'], '매월 25일');
+    assert.equal(status.actions.some(({ label }) => label === '상담사 연결'), day === 26);
+  }
+});
+
 test('membership fee details and a selected term inquiry preserve available follow-up work', () => {
   const chat = createChat(30);
   open(chat, 2);
   const membership = choose(chat, '정수기 멤버십 선택');
   assert.match(details(membership).계약기간, /계약종료일/);
+  assert.match(details(membership).결제정보, /매월 25일/);
   assert.equal(details(membership)['당월 요금 납부 여부'], '납부 미완료');
   for (const label of ['결제정보 변경', '위약금 조회']) {
     assert.ok(membership.actions.some((candidate) => candidate.label === label));
