@@ -6,12 +6,15 @@ const { existsSync } = require("node:fs");
 const { spawn } = require("node:child_process");
 
 const pagePath = path.join(__dirname, "index.html");
-const phaseOnePath = path.join(__dirname, "phase-1.html");
 const drawioPath = path.join(__dirname, "drawio.html");
+const phaseRoutes = [1, 2, 3, 4].map((phase) => {
+  const file = "phase-" + phase + ".html";
+  return ["/" + file, path.join(__dirname, file)];
+});
 const htmlPages = new Map([
   ["/", pagePath],
   ["/index.html", pagePath],
-  ["/phase-1.html", phaseOnePath],
+  ...phaseRoutes,
   ["/drawio.html", drawioPath],
 ]);
 const port = Number(process.env.SKMAGIC_PORT || 4328);

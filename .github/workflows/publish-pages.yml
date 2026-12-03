@@ -31,10 +31,11 @@ jobs:
         run: |
           mkdir -p _site
           node build.cjs --standalone _site/index.html
-          node build.cjs --phase-one
+          for phase in 1 2 3 4; do
+            node build.cjs --phase "$phase" "_site/phase-$phase.html"
+          done
           node build.cjs --drawio _site/drawio.html
           node --test tests/*.cjs
-          cp phase-1.html _site/phase-1.html
       - name: Upload chatbot pages
         uses: actions/upload-pages-artifact@v4
         with:

@@ -1,15 +1,20 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { parseArgs } = require("node:util");
 const vm = require("node:vm");
 
 const sourceDir = path.join(__dirname, "src");
-const args = process.argv.slice(2);
-const phaseOne = args.includes("--phase-one");
-const standalone = args.includes("--standalone");
-const drawio = args.includes("--drawio");
-if (drawio && (phaseOne || standalone)) throw new Error("--drawio builds its own standalone edition");
-const output = args.find((argument) => !["--phase-one", "--standalone", "--drawio"].includes(argument));
-const defaultFile = drawio ? "drawio.html" : phaseOne ? "phase-1.html" : standalone ? "standalone.html" : "index.html";
+const { values, positionals: [output, ...extraPaths] } = parseArgs({
+  options: { phase: { type: "string" }, "phase-one": { type: "boolean" }, standalone: { type: "boolean" }, drawio: { type: "boolean" } },
+  allowPositionals: true,
+});
+const { phase: requestedPhase, "phase-one": phaseOneAlias, standalone, drawio } = values;
+if (requestedPhase !== undefined && !/^[1-4]$/.test(requestedPhase)) throw new Error("--phase must be 1, 2, 3, or 4");
+if (phaseOneAlias && requestedPhase && requestedPhase !== "1") throw new Error("--phase-one selects phase 1");
+if (extraPaths.length) throw new Error("Provide only one output path");
+const phase = phaseOneAlias ? "1" : requestedPhase;
+if (drawio && (phase || standalone)) throw new Error("--drawio builds its own standalone edition");
+const defaultFile = drawio ? "drawio.html" : phase ? "phase-" + phase + ".html" : standalone ? "standalone.html" : "index.html";
 const target = path.resolve(output || path.join(__dirname, defaultFile));
 const read = (file) => fs.readFileSync(path.join(sourceDir, file), "utf8");
 const sharedPhaseOneFlows = new Set([34, 39, 41]);
@@ -35,18 +40,21 @@ function inlineScript(html, file, script = read(file)) {
 
 function buildConversation() {
   let html = read("conversation.html");
-  if (phaseOne) {
-    html = replaceOnce(html, 'id="app"', 'id="app" data-phase-one');
-    html = replaceOnce(html, '상담봇 델리 | SK매직', '상담봇 델리 | 1차 시나리오');
+  const appAttributes = ['id="app"'];
+  if (phase === "1") appAttributes.push("data-phase-one");
+  if (phase) {
+    appAttributes.push('data-edition-phase="' + phase + '"');
+    html = replaceOnce(html, "상담봇 델리 | SK매직", "상담봇 델리 | " + phase + "차 시나리오");
   }
-  if (standalone) html = replaceOnce(html, 'id="app"', 'id="app" data-standalone');
+  if (standalone) appAttributes.push("data-standalone");
+  html = replaceOnce(html, 'id="app"', appAttributes.join(" "));
   const css = read("conversation.css").replace(/url\("concept-c\/([a-z-]+\.png)"\)/g, (_, file) => {
     const image = fs.readFileSync(path.join(sourceDir, "concept-c", file)).toString("base64");
     return `url("data:image/png;base64,${image}")`;
   });
   html = inlineStyle(html, "conversation.css", css);
   for (const file of scripts) {
-    if (phaseOne && file === "scenarios.js") {
+    if (phase === "1" && file === "scenarios.js") {
       const window = {};
       vm.runInNewContext(read(file), { window }, { timeout: 1000 });
       const included = window.SKIX_SCENARIOS.filter(({ phase, no }) => phase === "1차" || sharedPhaseOneFlows.has(no));
