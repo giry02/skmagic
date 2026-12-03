@@ -21,6 +21,11 @@
   const recipient = ["name", "phone", "address"];
   const cancellation = [{ label: "취소 사유", placeholder: "취소하는 이유를 짧게 입력해 주세요", type: "text", sample: "일정 변경" }];
   const cancellationPending = detail("처리 상태", "담당자 확인 필요");
+  const installationReview = {
+    message: "서비스매니저가 현장에서 설치 가능 여부를 확인해요. 설치가 어려워 접수를 취소해도 출장료가 발생할 수 있어요. 계약 주소도 바꾸시려면 ‘보유 제품으로 재설치 접수’를 선택해 주세요.",
+    actions: [["재설치 방문 접수", "installationApplicant"], ["이사 후 설치 환경 확인", "installationApplicant"],
+      ["보유 제품으로 재설치 접수", "@9"], ["안내만 받기", "$finish"]]
+  };
   const withdrawal = [
     { label: "해약취소 사유", placeholder: "해약 신청을 철회하는 이유", type: "text", sample: "계약을 계속 이용하고 싶어요" },
     { label: "취소 상세내용", placeholder: "담당자가 추가로 알아야 할 내용", type: "text", sample: "기존 계약 조건 유지 요청", required: false }
@@ -94,16 +99,6 @@
   ];
 
   const prepaidRates = [4, 6, 8, 10, 12];
-  const prepaidQuotes = Object.fromEntries(prepaidRates.slice(1).map((rate, index) => {
-    const years = index + 2;
-    const subtotal = 29_900 * 12 * years;
-    const discounted = Math.round(subtotal * (100 - rate) / 100);
-    return [`prepaidQuote${years}`, result("일반 계약의 월 구독료 29,900원을 기준으로 계산했어요.", [
-      detail("선납 적용 기간", `${years}년 · ${years * 12}개월`),
-      detail("할인율", `${rate}%`),
-      detail("예상 선납 금액", `${discounted.toLocaleString("ko-KR")}원`)
-    ], [["계속하기", "s4"], ["다른 기간 보기", "prepaidTerms"]])];
-  }));
 
   const overlays = {
     37: {
@@ -183,7 +178,7 @@
           actions: [["취소 상담 안내", "$handoff"], ["여기서 마치기", "$finish"]]
         },
         s6: {
-          message: "납품생성 또는 출고 단계의 주문은 설치 담당자가 취소 가능 여부를 확인해야 해요.",
+          message: "배송 준비가 시작됐거나 이미 출고된 주문이에요. 설치 담당자가 취소할 수 있는지 확인해요.",
           items: [],
           actions: [["설치 담당자 확인이 필요한 사유 입력", "dispatchReason"], ["주문 다시 선택", "orderSelect"]]
         },
@@ -195,7 +190,7 @@
           detail("처리 구분", "주문 메모 요청")
         ], [["여기서 마치기", "$finish"], ["다른 문의", "$menu"]]),
         orderHandoff: {
-          ...handoff("취소 사유를 확인했어요. 설치 담당자에게 취소 가능 여부를 문의해 주세요.", [["취소 상담 안내", "$handoff"], ["주문 다시 선택", "orderSelect"], ["다른 문의", "$menu"]]),
+          ...handoff("입력하신 주문 정보와 취소 사유를 확인했어요. 이 내용으로 취소 가능 여부를 확인할 상담을 요청할 수 있어요.", [["취소 상담 안내", "$handoff"], ["주문 다시 선택", "orderSelect"], ["다른 문의", "$menu"]]),
           items: [cancellationPending]
         }
       }
@@ -223,10 +218,16 @@
           contractCase("contractClosed", "042")] } },
         paymentPeriod12: coveredPeriod(12),
         paymentPeriod18: coveredPeriod(18),
-        payment10: { ...paymentDay(10, true), ...(seoulDay >= 10 ? {
-          message: `${seoulMonth}월 납부가 확인된 상태예요. 납부 금액과 방법은 상담에서 확인하실 수 있어요.`,
-          actions: [["납부 상세 문의", "$handoff"]]
-        } : {}) },
+        payment10: {
+          ...paymentDay(10, true),
+          items: [detail("대상 계약", "SK-••••-5039"), detail("정기 결제일", "매월 10일"), ...(seoulDay >= 10 ? [
+            detail("당월 납부 상태", "납부 완료"), detail("납부 금액·방법", "상담 확인 필요")
+          ] : [])],
+          ...(seoulDay >= 10 ? {
+            message: `${seoulMonth}월 요금은 납부됐어요. 납부한 금액과 결제수단은 상담에서 확인할 수 있어요.`,
+            actions: [["납부 상세 문의", "$handoff"], ["다른 계약 확인", "s2"]]
+          } : {})
+        },
         payment20: {
           ...arrearsCaseDay,
           items: [arrearsCaseContract, ...arrearsCaseDay.items, ...(seoulDay >= 20 ? [detail("미납 금액", "상담사 확인 필요")] : [])],
@@ -551,11 +552,8 @@
           fields: ["product", { label: "설치 장소", placeholder: "예: 주방 싱크대 옆", type: "text", sample: "주방 싱크대 옆" }],
           actions: [["설치 환경 확인", "$installationResult"]], lookupOnSubmit: true
         },
-        s5: {
-          message: "서비스매니저가 방문해 설치 가능 여부를 확인해요. 현장에서 설치가 어려워 접수를 취소해도 출장료가 발생할 수 있어요. 계약 주소도 바꾸시려면 ‘보유 제품으로 재설치 접수’를 선택해 주세요.",
-          actions: [["재설치 방문 접수", "installationApplicant"], ["이사 후 설치 환경 확인", "installationApplicant"],
-            ["보유 제품으로 재설치 접수", "@9"], ["안내만 받기", "$finish"]]
-        },
+        s4: installationReview,
+        s5: installationReview,
         installationMoveDate: { ...input("이사 예정일을 입력해 주세요. 이사일 다음 영업일부터 현장 방문을 요청할 수 있어요.", [
           { label: "이사 예정일", type: "date", placeholder: "YYYY-MM-DD" }
         ], "이사 예정일 확인", "s6"), advanceOnSubmit: true },
@@ -660,14 +658,13 @@
         prepaidCases: byPass("prepaidEligibility", "s2"),
         prepaidEligibility: resolved("s2", [contractCase("specialPrepaid", "045"), knownProduct("prepaidTerms")]),
         prepaidTerms: {
-          ...choice("일반 계약의 선납 기간별 할인율이에요. 적용 조건을 확인해 주세요.", [
-            ["1년 금액 확인", "s3"], ["2년 금액 확인", "prepaidQuote2"], ["3년 금액 확인", "prepaidQuote3"],
-            ["4년 금액 확인", "prepaidQuote4"], ["5년 금액 확인", "prepaidQuote5"], ["선납 기간 조건 문의", "$handoff"]
+          ...choice("선납 금액을 확인할 기간을 선택해 주세요.", [
+            ...prepaidRates.map((_, index) => [`${index + 1}년 금액 확인`, "s4"]),
+            ["선납 기간 조건 문의", "$handoff"]
           ]),
-          items: [detail("1년", "4%"), detail("2년", "6%"), detail("3년", "8%"), detail("4년", "10%"), detail("5년", "12%")],
+          items: prepaidRates.map((rate, index) => detail(`${index + 1}년`, `${rate}%`)),
           demo: true
         },
-        ...prepaidQuotes,
         specialPrepaid: {
           ...lookup("이 계약에는 기존 할인이 적용되어 있어요. 원하는 선납 개월 수를 입력해 주세요. 실제 납부 가능 기간은 남은 계약 회차를 확인해 안내해요.", [
             { label: "선납 개월 수", type: "text", placeholder: "원하는 개월 수", sample: "12" }
@@ -678,10 +675,11 @@
           detail("선납 적용 기간", "[선납 기간]"), detail("추가 할인율", "0%"), detail("수납 예정금액", "[선납 금액]")
         ], [["납부 가능 회차 확인", "freeMonthsReview"], ["개월 수 다시 입력", "specialPrepaid"], ["안내만 받기", "$finish"]]),
         freeMonthsReview: handoff("남은 계약 회차가 확인되어야 이 기간으로 선납할 수 있어요. 지금 확인할 수 있는 잔여 회차가 없어 상담사가 계약별 납부 가능 기간을 확인해 드려요."),
-        s3: { addActions: [["다른 기간 보기", "prepaidTerms"]] },
         s4: {
-          actions: [["선납 시작 회차 변경", "prepaidStartChoice"], ["선납 진행", "s5"], ["견적서 받기", "quoteDelivery"], ["안내만 받기", "$finish"]],
-          items: [detail("선납 적용 기간", "[선납 기간]"), detail("선납 시작 회차", "[선납 시작 회차]"),
+          message: "선택하신 기간과 회차에 적용될 선납 금액이에요. 해약이나 명의변경으로 선납을 취소하면 할인받은 금액이 반환금으로 청구돼요.",
+          actions: [["선납 진행", "s5"], ["견적서 받기", "quoteDelivery"], ["선납 시작 회차 변경", "prepaidStartChoice"],
+            ["다른 기간 보기", "prepaidTerms"], ["안내만 받기", "$finish"]],
+          items: [detail("선납 적용 기간", "[선납 기간]"), detail("할인율", "[선납 할인율]"), detail("선납 시작 회차", "[선납 시작 회차]"),
             detail("적용 회차 범위", "[선납 적용 회차]"), detail("수납 예정금액", "[선납 금액]")]
         },
         prepaidStartChoice: choice("선택 가능한 회차 중 선납을 시작할 회차를 골라 주세요.", [

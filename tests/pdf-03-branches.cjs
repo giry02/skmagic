@@ -144,3 +144,39 @@ test('customer intents and later card inquiries enter the shared paths with the 
   assert.equal(linkedEdit.screen.id, 'ordinaryPaymentDetails');
   assert.match(linkedEdit.messages.at(-1).items[0].detail, /WPU-1000/);
 });
+
+test('a confirmed CMS change is shared with later billing lookups and same-month registered payment', () => {
+  const chat = startEdit();
+  choose(chat, '공기청정기 선택');
+  assert.equal(choose(chat, '결제정보 변경').screen.id, 'applyThisMonthSingle');
+  choose(chat, '결제정보 변경 진행');
+  choose(chat, 'CMS');
+  choose(chat, 'PASS 전자서명', cmsInput);
+  const change = choose(chat, '전자서명 확인');
+  assert.match(change.messages.at(-1).items.find(({ title }) => title === '적용 시점').detail, /이번 달/);
+
+  chat.start(1);
+  choose(chat, '공기청정기 선택');
+  const details = choose(chat, '결제정보 상세 조회');
+  const billing = details.messages.at(-1).items.find(({ title }) => title === '결제정보').detail;
+  assert.match(billing, /신한은행 · ••••-••••-6789/);
+  assert.doesNotMatch(billing, /4321/);
+
+  chat.start(4);
+  choose(chat, '공기청정기 선택');
+  choose(chat, '요금 납부');
+  choose(chat, '미납요금과 당월 요금 납부');
+  const picker = choose(chat, '등록 결제수단');
+  assert.ok(!picker.actions.some(({ label }) => label === 'KB국민은행 선택'));
+  const review = choose(chat, '신한은행 선택');
+  assert.match(review.messages.at(-1).items[0].detail, /••••-••••-6789/);
+  assert.ok(review.actions.some(({ label }) => label === 'PASS 전자서명'));
+  assert.ok(!JSON.stringify(review.messages).includes(cmsInput.계좌번호));
+
+  chat.start(5);
+  choose(chat, '공기청정기 선택');
+  choose(chat, '미납금 납부');
+  const saved = choose(chat, '등록 결제수단');
+  assert.equal(saved.screen.id, '$savedPicker');
+  assert.ok(saved.actions.some(({ label }) => label === '신한은행 선택'));
+});

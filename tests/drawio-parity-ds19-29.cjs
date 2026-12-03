@@ -60,9 +60,42 @@ test('DS19 C11 offers the source FAX button and only the fax recipient field', (
   const recipient = choose(chat, 'FAX');
   assert.deepEqual(Array.from(recipient.fields, ({ label }) => label), ['팩스 번호']);
   assert.equal(recipient.inputSubmitActionId, null);
+  assert.equal(row(recipient, '발송 문서'), '고객계약정보확인서');
+  assert.equal(row(recipient, '대상 계약'), water);
+  assert.equal(row(recipient, '발송 방법'), '팩스');
   const requested = choose(chat, '발송 요청', { '팩스 번호': '02-123-4567' });
   assert.equal(row(requested, '대상 계약'), water);
   assert.equal(row(requested, '수신처'), '••-••••-4567');
+});
+
+test('DS19 shows the selected recurring document conditions before requesting delivery', () => {
+  const chat = open(19);
+  verified(chat);
+  contract(chat, '공기청정기');
+  for (const label of ['수납', '정기성', '매월 10일', '제외', '총액']) choose(chat, label);
+  const recipient = choose(chat, '이메일');
+  assert.equal(row(recipient, '발송 문서'), '수납내역서');
+  assert.equal(row(recipient, '정기 발송일'), '매월 10일');
+  assert.equal(row(recipient, '선수금'), '제외');
+  assert.equal(row(recipient, '부가세 기준'), '총액');
+  assert.equal(recipient.inputSubmitActionId, null);
+});
+
+test('DS22 identifies the matched service and date before selecting a recipient', () => {
+  const chat = open(22);
+  choose(chat, '계약 제품');
+  verified(chat);
+  contract(chat, water);
+  choose(chat, '일반 AS');
+  const channel = input(chat, { 시작일: '2026-11-01', 종료일: '2026-11-25' });
+  assert.equal(row(channel, '발송 문서'), '서비스처리내역확인서');
+  assert.equal(row(channel, '대상 제품'), '직수 정수기 · WPU-1000');
+  assert.equal(row(channel, '서비스 처리일'), '2026-11-25');
+  const recipient = choose(chat, '이메일');
+  assert.equal(row(recipient, '대상 제품'), '직수 정수기 · WPU-1000');
+  assert.equal(row(recipient, '서비스 종류'), '일반 AS');
+  assert.equal(row(recipient, '서비스 처리일'), '2026-11-25');
+  assert.equal(recipient.inputSubmitActionId, null);
 });
 
 test('DS20 and DS21 share one lifecycle and keep the source after-pickup handoff', () => {
@@ -116,8 +149,12 @@ test('DS23 C04 checks the issued date range and C05 carries only masked delivery
   choose(chat, '조회 조건 변경');
   input(chat, { 시작일: '2026-11-25', 종료일: '2026-11-25' });
   choose(chat, '11월 카드 결제 내역 선택');
-  choose(chat, '카드매출전표');
-  assert.ok(choose(chat, '팩스').inputSubmitActionId);
+  const channel = choose(chat, '카드매출전표');
+  assert.equal(row(channel, '대상 계약'), '직수 정수기 · WPU-1000');
+  const recipient = choose(chat, '팩스');
+  assert.equal(row(recipient, '요청 문서'), '카드매출전표 · 상담사 확인');
+  assert.equal(row(recipient, '조회 기간'), '2026-11-25 ~ 2026-11-25');
+  assert.ok(recipient.inputSubmitActionId);
   const review = input(chat, { '팩스 번호': '02-123-4567' });
   assert.equal(review.screen.id, '$handoff');
   assert.equal(row(review, '수신처'), '••-••••-4567');
@@ -205,12 +242,24 @@ test('DS29 C04 reaches the pre-dispatch estimated arrival from customer inputs',
     filterLookup(chat, contractName);
     const answer = choose(chat, '배송 예정인데 아직 안 왔어요');
     assert.equal(answer.screen.id, expected);
+    if (expected === 'filterUpcoming') assert.equal(row(answer, '배송 예정월'), '2027년 1월');
     if (expected === 'filterPreDispatch') {
       assert.equal(row(answer, '배송 상태'), '출고 전');
       assert.equal(row(answer, '도착 예정일'), '12월 6일(일)');
       assert.ok(!labels(answer).includes('택배사 확인'));
     }
   }
+});
+
+test('DS29 displays the masked entered pickup details before a third-party recovery request', () => {
+  const chat = open(29);
+  choose(chat, '다른 분의 택배를 받았어요');
+  const preview = input(chat, { 주소: recordedAddress + ' 205호', '휴대폰 번호': '010-0000-9029' });
+  assert.equal(preview.screen.id, 'thirdPartyFilterReview');
+  assert.equal(row(preview, '회수할 주소'), '서울 영등포구 •••');
+  assert.equal(row(preview, '회수 연락처'), '010-••••-9029');
+  assert.doesNotMatch(JSON.stringify(preview.messages), /205호|010-0000-9029/);
+  assert.equal(row(choose(chat, '회수 요청'), '회수 연락처'), '010-••••-9029');
 });
 
 test('DS29 saves approved delivery changes by canonical contract across session workflow restarts', () => {

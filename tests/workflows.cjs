@@ -697,7 +697,6 @@ test("advance AS contact links keep the verified AS or move appointment", () => 
   assert.equal(back.screen.id, "S04");
   assert.equal(back.messages.at(-1).items.find(({ title }) => title === "접수번호")?.detail, number);
   chooseAvailable(chat, "방문 전 연락 요청");
-  chooseAvailable(chat, "계속하기");
   chooseAvailable(chat, "사전 연락 요청");
   const callback = chooseAvailable(chat, "요청 내용 확인", { "요청 사항": "오전 9시에 연락 부탁드려요" });
   const callbackItems = callback.messages.at(-1).items;
@@ -756,7 +755,6 @@ test("pickup date changes require an offered date and route same-day requests to
     verifyPhone(chat);
     chooseAvailable(chat, "회수 계약 조회", { "계약 또는 제품명": contract });
     chooseAvailable(chat, "회수일·기사 연락");
-    chooseAvailable(chat, "계속하기");
     chooseAvailable(chat, "회수일 변경");
     return chat;
   }
@@ -1130,8 +1128,9 @@ test("service cost guidance separates subscription and single-purchase warranty 
   chooseAvailable(move, "이전설치");
   chooseAvailable(move, "제품 확인", { "제품명 또는 모델명": "직수 정수기" });
   const price = chooseAvailable(move, "구독 제품");
-  assert.equal(price.messages.at(-1).items.find(({ title }) => title === "분리 기본비")?.detail, "28,000원");
-  assert.equal(price.messages.at(-1).items.find(({ title }) => title === "재설치 기본비")?.detail, "38,000원");
+  assert.equal(price.messages.at(-1).items.find(({ title }) => title === "분리 기본비 예시")?.detail, "28,000원");
+  assert.equal(price.messages.at(-1).items.find(({ title }) => title === "재설치 기본비 예시")?.detail, "38,000원");
+  assert.ok(price.actions.every(({ label }) => label !== "계속하기"));
   assert.equal(chooseAvailable(move, "조리수 밸브 비용 조건").messages.at(-1).items.at(0).detail, "43,000원");
 });
 
@@ -1263,7 +1262,6 @@ test("a typed appliance determines whether a cooking-water valve is offered", ()
     const chat = begin(44);
     chat.choose("재설치 방문");
     chat.choose("설치 환경 확인", { "제품명 또는 모델명": product, "설치 장소": "싱크대 옆" });
-    chat.choose("계속하기");
     chat.choose("재설치 방문 접수");
     const state = chat.choose("설치 고객 확인", {
       이름: "김매직", 주소: "서울 영등포구 문래동", "휴대폰 번호": "010-0000-1234",
@@ -1294,8 +1292,12 @@ test("regular document sending accepts only an offered monthly date", () => {
   const invalid = chat.choose("이 날짜로 계속", { "정기 발송일": "1일" });
   assert.equal(invalid.screen.id, "s6");
   assert.match(invalid.fields[0].error, /12일/);
-  assert.equal(chat.choose("이 날짜로 계속", { "정기 발송일": "매월 말일" }).screen.id, "s7");
-  chooseAvailable(chat, "이메일+팩스");
+  const channel = chat.choose("이 날짜로 계속", { "정기 발송일": "매월 말일" });
+  assert.equal(channel.screen.id, "s7");
+  assert.ok(channel.messages.at(-1).items.some(({ title, detail }) => title === "요청 서류" && detail === "사업자등록증"));
+  const recipient = chooseAvailable(chat, "이메일+팩스");
+  assert.ok(recipient.messages.at(-1).items.some(({ title, detail }) => title === "정기 발송일" && detail === "매월 말일"));
+  assert.ok(recipient.messages.at(-1).items.some(({ title, detail }) => title === "대상 계약" && detail === "직수 정수기"));
   const result = chooseAvailable(chat, "발송 요청", { "이메일 주소": "test@example.com", "FAX 번호": "02-0000-1234" });
   const card = result.messages.at(-1);
   assert.equal(card.items.find(({ title }) => title === "정기 발송일")?.detail, "매월 말일");

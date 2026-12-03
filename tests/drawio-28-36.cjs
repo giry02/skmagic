@@ -202,8 +202,10 @@ test('DS35 S21 redirects split and reinstallation separately and DS36 keeps the 
   assert.equal(choose(pickup('036'), '정산금 입금 여부').screen.id, 's3');
   const paid = pickup('035');
   assert.equal(choose(paid, '정산금 입금 여부').screen.id, 'returnSettled');
-  assert.equal(choose(paid, '회수일도 확인').screen.id, 's4');
-  choose(paid, '계속하기');
+  const detail = choose(paid, '회수일도 확인');
+  assert.equal(detail.screen.id, 's4');
+  assert.ok(labels(detail).includes('방문 담당자에게 전달'));
+  assert.ok(!labels(detail).includes('계속하기'));
   const dates = choose(paid, '회수일 변경');
   const first = labels(dates).find((label) => /일\([월화수목금토일]\) 선택$/.test(label));
   const selected = choose(paid, first);

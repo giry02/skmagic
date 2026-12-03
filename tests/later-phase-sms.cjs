@@ -36,6 +36,28 @@ test('later phases use the shared SMS screen and keep business details within th
   assert.equal(marketing.choose('동의하지 않음').smsApplicant.stage, 'declined');
 });
 
+test('document access requires the matching business registration as well as the correct SMS code', () => {
+  for (const [registration, allowed] of [['123-45-67890', false], ['000-00-00000', true]]) {
+    const [chat] = start(19, '휴대폰 확인');
+    chat.choose('개인사업자로 동의하고 계속');
+    const { verification } = chat.choose('인증번호 받기', {
+      이름: '김매직', '휴대폰 번호': '010-0000-1234', 사업자등록번호: registration
+    });
+    const afterCode = chat.choose('확인', { 인증번호: verification.code });
+    assert.doesNotMatch(JSON.stringify(afterCode.messages), new RegExp(registration));
+
+    if (allowed) {
+      assert.equal(afterCode.screen.id, 'documentContractLookup');
+      const contract = chat.choose(afterCode.inputSubmitActionId, { '계약 또는 제품명': '직수 정수기' });
+      assert.ok(contract.actions.some(({ label }) => label === '고객계약정보확인서'));
+    } else {
+      assert.equal(afterCode.screen.id, 's5');
+      assert.equal(afterCode.actions.map(({ label }) => label).join(', '), '추가 문의, 상담 종료');
+      assert.equal(chat.start(19).screen.id, 'documentIdentity');
+    }
+  }
+});
+
 test('exhausted later-phase SMS attempts show a failure card and the common follow-up options', () => {
   const [chat] = start(19, '휴대폰 확인');
   chat.choose('동의하고 계속');

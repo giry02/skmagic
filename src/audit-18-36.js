@@ -40,6 +40,7 @@
   const paymentGroupContract = '^(?:직수\\s*정수기(?:\\s*계약)?|정수기|WPU-1000|공기청정기(?:\\s*계약)?|ACL-1000|비데(?:\\s*계약)?|BID-1000|SK-261125-02[5-9])$';
   const groupContractCase = (target, label) => ({ target, fields: [label], match: paymentGroupContract });
   const knownGroupContracts = (target) => ({ target, fields: ['첫 번째 계약', '두 번째 계약'], match: paymentGroupContract, all: true });
+  const pickupFollowupActions = [['회수일 변경', 'returnDateCheck'], ['방문 담당자에게 전달', 'returnNote'], ['일정만 확인', '$finish']];
   const deferred = [['다른 문의', '$menu']];
   const userMatch = '^김매직$';
   const ownerPhoneMatch = '^010-?0000-?1234$';
@@ -122,7 +123,7 @@
           '휴대폰 번호': '^0100000(?:1234|0002)$', '요청 내용': '(?:배송|설치|방문|점검|접수|일정|납부|지로|구독|계약|해약|필터|알림|문자)'
         })]),
         s4: { actions: [['관계가 있어요', 'contactRelationDone'], ['관계가 없어요', 'alternateNumber']] },
-        contactRelationDone: result('관련 고객과의 관계를 확인했어요.', close),
+        contactRelationDone: result('관련 고객이 받으실 안내였어요. 계약의 상세 내용은 계약자 본인 확인 후 안내할 수 있어요.', close),
         alternateNumber: resolved('contactNumberReview', [phoneCase('replaceNumber', '0002')]),
         contactNumberReview: choice('대체할 연락처를 확인하지 못했어요. 잘못 전달된 안내의 수신 번호를 사용하지 않도록 요청할까요?', [
           ['수신 번호 미사용 요청', 's7'], ...close
@@ -166,11 +167,11 @@
           ['일회성', 'billAdvancePeriod'], ['정기성', 'billAdvanceMonthly']
         ]),
         billAdvancePeriod: periodForm('수납내역서의 조회 시작일과 종료일을 입력해 주세요.', 'billAdvance'),
-        billAdvance: choice('수납내역서에 선수금을 포함할까요?', [['포함', 'billTax'], ['제외', 'billTax']]),
+        billAdvance: choice('수납내역서에 미리 낸 요금도 포함할까요?', [['포함', 'billTax'], ['제외', 'billTax']]),
         billAdvanceMonthly: choice('정기 발송일을 선택해 주세요.', [3, 10, 20, 25].map((day) => ['매월 ' + day + '일', 'billMonthlyAdvance'])),
-        billMonthlyAdvance: choice('정기 수납내역서에 선수금을 포함할까요?', [['포함', 'billMonthlyTax'], ['제외', 'billMonthlyTax']]),
+        billMonthlyAdvance: choice('정기 수납내역서에 미리 낸 요금도 포함할까요?', [['포함', 'billMonthlyTax'], ['제외', 'billMonthlyTax']]),
         billProvisionalPeriod: periodForm('문서의 조회 시작일과 종료일을 입력해 주세요.', 'billProvisional'),
-        billProvisional: choice('문서에 가해약 계약을 포함할까요?', [['포함', 'billTax'], ['제외', 'billTax']]),
+        billProvisional: choice('해약을 신청했지만 아직 확정되지 않은 계약도 문서에 포함할까요?', [['포함', 'billTax'], ['제외', 'billTax']]),
         billMonthly: choice('정기 발송일을 선택해 주세요.', [3, 10, 20, 25].map((day) => ['매월 ' + day + '일', 'billMonthlyTax'])),
         billMonthlyTax: choice('정기 발송 문서의 부가세 기준을 선택해 주세요.', [['건별', 'billMonthlyChannel'], ['총액', 'billMonthlyChannel']]),
         billMonthlyChannel: {
@@ -508,9 +509,9 @@
         customerUserName: customerForm('바꿀 사용자 이름을 입력해 주세요.', ['name'], 'userNameSaved', '사용자 이름 변경', 'customerUser'),
         customerUserPhone: customerForm('바꿀 사용자 휴대폰 번호를 입력해 주세요.', ['phone'], 'userPhoneSaved', '사용자 연락처 변경', 'customerUser'),
         customerUserBoth: customerForm('바꿀 사용자 이름과 휴대폰 번호를 입력해 주세요.', ['name', 'phone'], 'userSaved', '사용자 정보 변경', 'customerUser'),
-        userNameSaved: customerFollowup('사용자 이름 변경 내용을 확인했어요. 제품 재설치도 필요한가요?'),
-        userPhoneSaved: customerFollowup('사용자 연락처 변경 내용을 확인했어요. 제품 재설치도 필요한가요?'),
-        userSaved: customerFollowup('사용자 이름과 연락처 변경 내용을 확인했어요. 제품 재설치도 필요한가요?'),
+        userNameSaved: customerFollowup('제품 사용자 이름 변경을 확인했어요. 제품을 옮겨야 한다면 재설치도 신청할 수 있어요.'),
+        userPhoneSaved: customerFollowup('제품 사용자 연락처 변경을 확인했어요. 제품을 옮겨야 한다면 재설치도 신청할 수 있어요.'),
+        userSaved: customerFollowup('제품 사용자 이름과 연락처 변경을 확인했어요. 제품을 옮겨야 한다면 재설치도 신청할 수 있어요.'),
         customerLandline: customerForm('바꿀 계약자 전화번호를 입력해 주세요.', [
           field('유선 전화번호', '예: 02-0000-1234', '02-0000-1234', 'tel')
         ], 'landlineSaved', '전화번호 변경'),
@@ -596,9 +597,9 @@
         filterSchedule: resolved('s2', [contractCase('filterUpcoming', '261125-029'), contractCase('filterPreDispatch', '261125-129')]),
         filterDispatchStatus: resolved('s3', [contractCase('filterUpcoming', '261125-029'), contractCase('filterPreDispatch', '261125-129')]),
         filterReceivedStatus: resolved('s3', [contractCase('filterUpcoming', '261125-029'), contractCase('filterPreDispatch', '261125-129')]),
-        filterUpcoming: result('이번 달은 배송 예정월이 아니에요. 필터는 다음 배송 예정월에 순차 발송돼요.', [
+        filterUpcoming: result('이번 달에는 배송 예정이 없어요. 표시된 예정월에 필터를 순차 발송해요.', [
           ['현재 등록 배송 주소 확인', 'filterRegisteredAddress'], ['다른 문의', '$menu']
-        ], [{ title: '배송 예정', detail: '다음 달' }]),
+        ]),
         filterPreDispatch: result('이번 달 배송 예정인 필터는 아직 출고되지 않았어요. 도착 예정일을 확인해 주세요.', [
           ['현재 등록 배송 주소 확인', 'filterRegisteredAddress'], ...close
         ], [{ title: '배송 상태', detail: '출고 전' }]),
@@ -772,7 +773,9 @@
           ['신청한 판매처 안내', 'sellerFollowup'], ['이전 연락 확인', '@33'], ['여기서 마치기', '$finish']
         ], [
           { title: '가입 신청번호', detail: 'APP-••••-001' }, { title: '신청 제품', detail: '직수 정수기 · WPU-1000' },
-          { title: '신청 상태', detail: '가입 상담 접수' }, { title: '관리유형·구독료', detail: '신청한 판매처에서 확인' }
+          { title: '신청 상태', detail: '가입 상담 접수' },
+          { title: '관리 유형', detail: '신청한 판매처에서 확인할 수 있어요.' },
+          { title: '월 구독료', detail: '신청한 판매처에서 적용 금액을 확인할 수 있어요.' }
         ]),
         subscriptionReviewNotFound: exception('인증하신 고객 정보와 입력한 신청 정보에 일치하는 가입 상담 건을 확인하지 못했어요.', [
           ['신청 정보 다시 입력', 'subscriptionReviewLookup'], ['판매처 확인 안내', 'sellerFollowup'], ...deferred
@@ -843,7 +846,7 @@
           field('제품 제조번호', '예: SKIX-2023-0123', 'SKIX-2023-0123')
         ] },
         s4: { actions: [['신규 구독 상담', '@31'], ['유상 필터교체 문의', 'membershipFilterReferral'], ['여기서 마치기', '$finish']] },
-        s5: { message: '계약 만료와 제조연월 기준을 충족했어요. 월 멤버십료와 전체 필터 교체비는 모델별 적용 금액을 확인해 안내해 드려요.', items: [
+        s5: { message: '멤버십 상담 대상 제품으로 확인했어요. 월 이용료와 전체 필터 교체비는 서로 다른 비용이에요. 가입 상담에서 각각의 적용 금액을 확인할 수 있어요.', items: [
           { title: '확인한 제품', detail: '직수 정수기 · WPU-1000' },
           { title: '월 멤버십료', detail: '제품·계약에 따라 확인' }, { title: '전체 필터 교체비', detail: '제품 모델에 따라 확인' }
         ], actions: [['가입 상담 안내', 's6'], ['계약·관리 조건 확인', 'membershipTerms'], ['가입 없이 다른 방법 확인', 'membershipAlternatives']] },
@@ -906,8 +909,9 @@
           ['구독 가입 상담 후 연락을 기다리고 있어요', 's3'], ['주문 심사·해피콜을 못 받았어요', 's3'],
           ['이전에 통화한 담당자와 연결', 's3'], ['모바일 구독확인서를 전화상담으로 변경', 's2']
         ] },
-        s3: { lookupOnSubmit: true, fields: ['phone', 'name'], actions: [['연락한 담당자 확인', 'callbackLookup']] },
-        s5: { message: '이 번호로 최근 상담한 기록을 확인했어요. 같은 번호로 재연락을 요청할까요?', items: [
+        s3: { message: '부재중 전화를 받은 휴대폰 번호를 입력해 주세요. 구독을 신청할 때 등록한 번호도 사용할 수 있어요.',
+          lookupOnSubmit: true, fields: ['phone', 'name'], actions: [['연락한 담당자 확인', 'callbackLookup']] },
+        s5: { message: '입력하신 번호로 최근 상담 기록이 있어요. 이 번호로 다시 연락받기를 원하시나요?', items: [
           { title: '확인한 연락처', detail: '[마스킹된 번호]' }, { title: '확인된 연락', detail: '최근 상담 통화' },
           { title: '재연락 창구', detail: '기존 상담 담당 창구' }
         ] },
@@ -951,8 +955,9 @@
         visitResolvedCustomer: resolved('visitCustomerNotFound', [
           matchIdentity('$visitSingleCustomer', { 이름: userMatch, '휴대폰 번호': '^010-?0000-?0002$', 주소: addressMatch })
         ]),
-        s4: result('선택하신 서비스 접수 내역이에요. 담당 매니저가 방문 당일 오전 10시 전에 연락해 방문 시간을 조율해요.', [
-          ['계속하기', 's5'], ['다른 접수 선택', '$visitResults'], ['AS 접수 내역 확인', '@13']
+        s4: result('담당 매니저가 방문 당일 오전 10시 전에 연락해 방문 시간을 조율해요. 방문일보다 먼저 연락받기를 원하세요?', [
+          ['사전 연락 요청', 'visitCallbackNote'], ['일정 안내로 충분해요', 's7'],
+          ['다른 접수 선택', '$visitResults'], ['AS 접수 내역 확인', '@13']
         ]),
         s5: { actions: [['사전 연락 요청', 'visitCallbackNote'], ['일정 안내로 충분해요', 's7']] },
         visitCallbackNote: { ...form('방문 전에 연락받기 편한 시간이나 담당 매니저가 알아야 할 사항을 입력해 주세요.', [{ ...field('요청 사항', '연락을 받기 편한 시간', '오전 9시 전에 연락 부탁드려요'), required: false }], 's6', '요청 내용 확인'), advanceOnSubmit: true },
@@ -967,9 +972,10 @@
       screens: {
         s1: { actions: [['이전설치', 's2'], ['필터 교체', 's2'], ['AS 점검', 'serviceAsProduct'], ['등록 제품 비용 확인', 'serviceOwnedIdentity']] },
         s2: { lookupOnSubmit: true, fields: ['product'], actions: [['제품 확인', 'serviceSaleType']] },
-        s3: { message: '기존 서비스 기준표에 나온 가정용 구독 정수기의 이전설치 비용 예시예요. 실제 금액은 계약 상태와 최신 기준, 설치 환경을 확인한 뒤 안내할 수 있어요. 제품 운반은 별도로 준비해 주세요.', items: [
-          { title: '기준표 구분', detail: '가정용 정수기 단독 설치 · 참고 금액' }, { title: '분리 기본비', detail: '28,000원' }, { title: '재설치 기본비', detail: '38,000원' }
-        ], addActions: [['서비스 비용 적용 기준 보기', 'servicePricing'], ['조리수 밸브 비용 조건', 'serviceValvePricing']] },
+        s3: { message: '가정용 구독 정수기의 이전설치 비용 예시예요. 실제 금액은 계약과 설치 환경을 확인한 뒤 안내해요. 제품 운반은 별도로 준비해 주세요.', items: [
+          { title: '적용 대상', detail: '가정용 구독 정수기 단독 설치' }, { title: '분리 기본비 예시', detail: '28,000원' }, { title: '재설치 기본비 예시', detail: '38,000원' }
+        ], actions: [['이전설치 접수 안내', 's7'], ['조리수 밸브 비용 조건', 'serviceValvePricing'],
+          ['서비스 비용 적용 기준 보기', 'servicePricing'], ['비용 안내로 마치기', '$finish']] },
         s4: { message: '필터 교체 비용은 모델별 필터와 구독·멤버십 적용 여부를 확인한 뒤 안내할 수 있어요.', items: [],
           actions: [['필터 교체 접수 안내', '@12'], ['필터 배송·자가교체 안내', '@29'], ['서비스 비용 확인 상담', '$handoff'], ['여기서 마치기', '$finish']] },
         s5: { message: 'AS 비용은 보증·계약 상태와 고장 원인에 따라 달라요. 부품이 필요한 경우 방문 점검 후 정확한 비용을 안내받을 수 있어요.', addActions: [['서비스 비용 적용 기준 보기', 'servicePricing']] },
@@ -1062,9 +1068,10 @@
         returnPendingPickup: result('해약 정산금이 입금 대기 중이라 회수일을 확인할 수 없어요.', [
           ['정산금 입금 상태 확인', 'returnPaymentStatus'], ['상담사 연결', '$handoff'], ['여기서 마치기', '$finish']
         ]),
-        s5: { actions: [['회수일 변경', 'returnDateCheck'], ['방문 담당자에게 전달', 'returnNote'], ['일정만 확인', '$finish']] },
+        s4: { actions: pickupFollowupActions },
+        s5: { actions: pickupFollowupActions },
         s6: { ...choice('예약 여유가 있는 날짜 중에서 희망 회수일을 선택해 주세요.', [
-          ['회수 가능일 선택', '$date'], ['이 날짜로 요청', 's7'], ['뒤로', 's5']
+          ['회수 가능일 선택', '$date'], ['이 날짜로 요청', 's7'], ['뒤로', 's4']
         ], []), fields: [] },
         s7: { message: '희망 회수일을 확인했어요. 설치 담당자에게 추가로 전달할 내용이 있나요?',
           items: [{ title: '희망 회수일', detail: '[선택한 날짜]' }],
@@ -1086,10 +1093,10 @@
         ]),
         returnDateCheck: resolved('s6', [contractCase('returnToday', '261125-037'), contractCase('returnUnavailable', '261125-038')]),
         returnToday: handoff('회수 당일에는 여기서 날짜를 바꾸기 어려워요. 방문 담당자에게 요청을 전달할 수 있어요.', [
-          ['방문 담당자에게 전달', 'returnNote'], ['현재 일정 유지', 's5']
+          ['방문 담당자에게 전달', 'returnNote'], ['현재 일정 유지', '$finish']
         ]),
         returnUnavailable: handoff('선택할 수 있는 회수 일정이 확인되지 않아요. 방문 담당자에게 요청을 전달할 수 있어요.', [
-          ['방문 담당자에게 전달', 'returnNote'], ['현재 일정 유지', 's5']
+          ['방문 담당자에게 전달', 'returnNote'], ['현재 일정 유지', '$finish']
         ]),
         returnNote: { ...form('방문 담당자에게 확인할 내용을 입력해 주세요.', ['description'], 's8', '요청 내용 확인'), advanceOnSubmit: true }
       }

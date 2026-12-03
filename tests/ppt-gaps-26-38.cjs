@@ -195,7 +195,6 @@ test('30 distinguishes care requests and 36 shows the matched return rather than
   verify(recovery);
   choose(recovery, '회수 계약 조회', knownContract);
   choose(recovery, '회수일·기사 연락');
-  choose(recovery, '계속하기');
   choose(recovery, '방문 담당자에게 전달');
   const confirmed = choose(recovery, '요청 내용 확인', { '요청 내용': '오후에 연락해 주세요' });
   assert.equal(stateItems(confirmed)['대상 계약'], '직수 정수기');

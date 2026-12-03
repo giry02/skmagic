@@ -8,6 +8,7 @@
   const defaultPlaceholder = '메시지를 입력하세요';
   const auditFlows = window.SKIX_FLOW_OVERLAYS ?? {};
   const billingContractScreens = { 1: 'S02', 2: 'S02', 3: 'changeContract', 4: 'chargeContract', 5: 'arrearsContract', 7: 'S04' };
+  const billingAmountText = (amount) => amount.toLocaleString('ko-KR') + '원';
   const billPaymentScopes = {
     4: { S02: ['current'], chargeOtherPayer: ['current'], chargeAirCurrent: ['current'],
       transferCurrentCharge: ['current'], chargePast: ['past'], chargeCombined: ['past', 'current'] },
@@ -87,6 +88,11 @@
     '필터 서비스': { product: '공기청정기', code: 'ACL-1000', date: '2026-11-20' }
   };
   const carePaymentProduct = '공기청정기';
+  const transferContracts = {
+    '직수 정수기 · WPU-1000': { number: 'NC-261125-001', product: '직수 정수기', model: 'WPU-1000' },
+    '공기청정기 · ACL-1000': { number: 'NC-261125-003', product: '공기청정기', model: 'ACL-1000' }
+  };
+  const transferLabel = ({ product }) => product + ' 명의변경 신청';
   const deliveryOrders = {
     water: { id: 'DL-261125-001', product: '직수 정수기', days: 5 },
     air: { id: 'DL-261125-002', product: '공기청정기', days: 8, type: 'created' },
@@ -445,25 +451,35 @@
       if (!allowed) return field.label === '정기 발송일'
         ? '정기 발송일은 12일부터 28일까지 또는 말일 중에서 선택해 주세요.' : '안내된 항목 중에서 선택해 주세요.';
     }
-    const digits = input.replace(/\D/g, '');
+    const number = /^\d+(?:[ \t-]+\d+)*$/.test(input) ? input.replace(/\D/g, '') : '';
+    const dialInput = input.replace(/^\((0\d{1,2})\)\s*/, '$1 ');
+    const phone = /^\d+(?:[ \t-]+\d+)*$/.test(dialInput) ? dialInput.replace(/\D/g, '') : '';
+    const mobile = /^(?:010\d{8}|01[16789]\d{7,8})$/.test(phone);
+    const landline = /^(?:02\d{7,8}|0[3-6]\d{8,9}|070\d{8})$/.test(phone);
     if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) return '이메일 주소 형식을 확인해 주세요.';
-    if (/휴대폰/.test(field.label) && !/^01[016789]\d{7,8}$/.test(digits)) return '휴대폰 번호를 확인해 주세요.';
-    if (field.label === '연락요청번호' && !/^(?:010\d{8}|0[2-6]\d{8,9})$/.test(digits)) {
-      return '010 휴대폰 번호나 지역번호를 포함한 전화번호 10~11자리를 입력해 주세요.';
+    if (/휴대폰/.test(field.label) && !mobile) return '휴대폰 번호를 확인해 주세요.';
+    if (field.label === '유선 전화번호') {
+      if (mobile) return '휴대폰 번호는 ‘계약자 휴대번호 변경’에서 입력해 주세요.';
+      if (!landline) return '지역번호를 포함한 유선 전화번호를 입력해 주세요.';
     }
-    if (/팩스|FAX/i.test(field.label) && !/^0\d{8,10}$/.test(digits)) return '지역번호를 포함한 팩스 번호를 입력해 주세요.';
-    if (/카드번호/.test(field.label) && !/^\d{15,16}$/.test(digits)) return '카드번호는 숫자 15~16자리로 입력해 주세요.';
-    if (/사업자등록번호/.test(field.label) && !/^\d{10}$/.test(digits)) return '사업자등록번호는 숫자 10자리로 입력해 주세요.';
+    if (field.label === '방문 연락처' && !mobile) return '휴대폰 번호를 확인해 주세요.';
+    if (field.label === '연락요청번호' && !mobile && !landline) {
+      return '휴대폰 번호나 지역번호를 포함한 전화번호를 입력해 주세요.';
+    }
+    if (/팩스|FAX/i.test(field.label) && !/^0\d{8,10}$/.test(phone)) return '지역번호를 포함한 팩스 번호를 입력해 주세요.';
+    if (/카드번호/.test(field.label) && !/^\d{15,16}$/.test(number)) return '카드번호는 숫자 15~16자리로 입력해 주세요.';
+    if (/사업자등록번호/.test(field.label) && !/^\d{10}$/.test(number)) return '사업자등록번호는 숫자 10자리로 입력해 주세요.';
     if (field.type !== 'date' && /생년월일|인증번호/.test(field.label) && !/^\d{6}$/.test(input)) return '숫자 6자리를 입력해 주세요.';
-    if (/계좌번호/.test(field.label) && !/^\d{8,16}$/.test(digits)) return '계좌번호는 숫자 8~16자리로 입력해 주세요.';
+    if (/계좌번호/.test(field.label) && !/^\d{8,16}$/.test(number)) return '계좌번호는 숫자 8~16자리로 입력해 주세요.';
     if (/유효기간/.test(field.label) && !/^(0[1-9]|1[0-2])\s*\/?\s*\d{2}$/.test(input)) {
       const format = field.placeholder === 'MMYY' ? 'MMYY' : 'MM/YY';
       return `유효기간을 ${format} 형식으로 입력해 주세요.`;
     }
     if (field.type === 'date') {
       const date = new Date(`${input}T12:00:00Z`);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(input) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== input) {
-        return '날짜를 선택해 주세요.';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input)) return '날짜를 YYYY-MM-DD 형식으로 입력해 주세요.';
+      if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== input) {
+        return '달력에 있는 날짜를 입력해 주세요.';
       }
       if (field.minAge) {
         const today = estimateDateRange().today;
@@ -579,7 +595,7 @@
   class SKIXChat {
     #sessionIdentity = null;
     #pendingIdentity = null;
-    #transferCancelled = false;
+    #transferApplications = new Map([['NC-261125-001', transferContracts['직수 정수기 · WPU-1000']]]);
     #consentSettings = {};
     #enabledCashReceiptContracts = new Set();
     #membershipOptOut = false;
@@ -624,7 +640,7 @@
     reset({ preserveIdentity = false } = {}) {
       if (!preserveIdentity) {
         this.#sessionIdentity = null;
-        this.#transferCancelled = false;
+        this.#transferApplications = new Map([['NC-261125-001', transferContracts['직수 정수기 · WPU-1000']]]);
         this.#consentSettings = {};
         this.#enabledCashReceiptContracts.clear();
         this.#membershipOptOut = false;
@@ -769,7 +785,10 @@
       const reuseBilling = !echo && previous.billingVerified && billingEntry
         && (this.demoBillingContractCount(previousNo) !== 1 || singleContract)
         && (!this.demoPaymentEditCase() || scenario.no === 3);
-      const reuseDepositInquiry = !echo && previousNo === 1 && scenario.no === 39 && previous.billingVerified && previous.product === '직수 정수기';
+      const depositReceipt = !echo && previousNo === 1 && scenario.no === 39 && previous.billingVerified
+        ? this.screen?.id === 'reviewedCurrentPayment' ? previous.verifiedMonthReceipt
+          : previous.product === '직수 정수기' ? auditFlows[1]?.screens?.S04?.items : undefined
+        : undefined;
       const alreadyChosePaymentEdit = reuseBilling && previousNo === 1 && scenario.no === 3
         && customerText === '결제정보 변경' && ['S03', 'airPaymentDetails'].includes(this.screen?.id);
       this.scenario = scenario;
@@ -829,14 +848,13 @@
       if (!echo && scenario.no === 10 && previous.transferPaymentReturn && ['S07', 'installmentResult'].includes(this.screen?.id)) {
         entry = this.transferAirScreen();
       }
-      if (!echo && previousNo === 44 && ['s5', 's6', 'installationWaterCustomer', 'installationDishwasherCustomer'].includes(this.screen?.id)
+      if (!echo && previousNo === 44 && ['s4', 's5', 's6', 'installationWaterCustomer', 'installationDishwasherCustomer'].includes(this.screen?.id)
         && scenario.no === 9 && previous.installationProduct) {
         this.context.priorReinstallProduct = previous.installationProduct;
         entry = 'phoneInput';
       }
-      if (reuseDepositInquiry) {
-        const receipt = auditFlows[1]?.screens?.S04?.items;
-        Object.assign(this.context, { billingVerified: true, product: previous.product, verifiedMonthReceipt: receipt });
+      if (depositReceipt) {
+        Object.assign(this.context, { billingVerified: true, product: previous.product, verifiedMonthReceipt: depositReceipt });
         entry = 's4';
       }
       if (!echo && previousNo === 44 && scenario.no === 34 && previous.installationAppointment
@@ -931,6 +949,9 @@
         if (actions) screen.explicitActions = actions;
         if (fields) screen.explicitFields = fields;
       }
+      if (!properties.demo && this.scenario.no === 10 && this.isKnownSessionOwner()) {
+        this.applyTransferRecordDisplay(screen);
+      }
       if (!properties.demo && this.scenario.no === 3 && (screen.id === 'changeContract' || paymentEditDetails.has(screen.id))) {
         this.recordPaymentEditEvent('IF_AICC_R008');
         if (this.demoPaymentEditCase() === 'lookupFailure') {
@@ -956,7 +977,27 @@
             ? { ...item, detail: item.detail.replace(/\d[\d,]*원 \(당월 미포함\)/u, '0원 (당월 미포함)') } : item);
         }
       }
+      if (!properties.demo && this.scenario.no === 1 && screen.id === 'monthlyPaymentList') {
+        screen.items = screen.items.map((item) => this.#settledBillPayments.get(this.billPaymentKey(item.title))?.current
+          ? { ...item, detail: item.detail.replace('납부 미완료', '납부 완료') } : item);
+      }
       if (!properties.demo && [4, 5].includes(this.scenario.no) && this.continueAfterBillPayment(screen.id)) return;
+      if (!properties.demo && this.scenario.no === 1 && this.showReviewedCurrentPayment(screen.id)) return;
+      if (!properties.demo && this.context.billingVerified && [1, 2, 4, 5].includes(this.scenario.no) && screen.items) {
+        const edited = this.editedPaymentInstrument();
+        const paid = this.#settledBillPayments.get(this.billPaymentKey());
+        if (paid && screen.items.some(({ title }) => title === '청구·납부')) {
+          screen.items = screen.items.map((item) => item.title === '청구·납부'
+            ? { ...item, detail: this.reviewedBillSummary(item.detail, paid) } : item);
+        }
+        if (edited && screen.items.some(({ title }) => title === '결제정보')) {
+          screen.items = screen.items.map((item) => item.title === '결제정보'
+            ? { ...item, detail: `출금유형 ${edited.method}\n${edited.instrument}\n${item.detail.split('\n').at(-1)}` } : item);
+          if (edited.appliesFrom > estimateDateRange().today.slice(0, 7)) {
+            screen.items.push({ title: '새 결제수단 적용', detail: '다음 달 납부부터 적용' });
+          }
+        }
+      }
       if (this.scenario.no === 42 && !properties.demo && ['s3', 'E7', 's4', 'optOutReason'].includes(screen.id)) {
         if (this.#membershipOptOut || screen.id !== 's3' && membershipOptOutDeadlinePassed()) {
           this.execute(this.#membershipOptOut ? 'optOutStatus' : 'optOutDeadline');
@@ -1022,7 +1063,13 @@
       if (typeof screen.paymentAmount === 'number') {
         this.context.paymentAmount = screen.paymentAmount;
         this.context.paymentOptions = screen.id;
-        this.context.registeredPayment = screen.registeredPayment === 'account' ? savedAccount : savedCard;
+        const edited = this.editedPaymentInstrument();
+        const active = edited && edited.appliesFrom <= estimateDateRange().today.slice(0, 7);
+        this.context.registeredPayment = active ? edited : screen.registeredPayment === 'account' ? savedAccount : savedCard;
+        if (active && ['chargeOtherPayer', 'highArrearsPayment'].includes(screen.id)) {
+          screen.explicitActions = screen.explicitActions.map(([label, target]) =>
+            [label, label === '등록 결제수단' ? '$savedPicker' : target]);
+        }
         this.context.paymentReceiptRequested = undefined;
         this.context.payment = undefined;
       }
@@ -1066,15 +1113,20 @@
         const item = typeof definition === 'string' ? fieldTemplates[definition] : definition;
         if (!item) throw new Error('Unknown workflow field: ' + definition);
         const type = item.type ?? 'text';
-        const sample = item.label === '인증번호' ? this.context.otpCode
-          : item.label === '희망 배송일' ? offsetDate(estimateDateRange().today, 7)
-          : this.scenario.no === 20 && item.label === '희망 회수일' ? estimateDateRange().today
-          : [24, 45].includes(this.scenario.no) && item.label === '납부 마감일' ? offsetDate(estimateDateRange().today, 1)
-          : this.scenario.no === 44 && item.label === '이사 예정일' ? offsetDate(estimateDateRange().today, 5)
-          : this.scenario.no === 44 && item.label === '희망 날짜' && this.context.installationMoveDate
-            ? nextWeekday(this.context.installationMoveDate)
-          : item.label === '카드번호' && this.context.issuer?.last4
-            ? '000000000000' + this.context.issuer.last4 : item.sample;
+        const no = this.scenario.no;
+        let sample = item.sample;
+        if (type === 'date') {
+          const { today } = estimateDateRange();
+          if (item.label === '희망 배송일') sample = offsetDate(today, 7);
+          if (no === 20 && item.label === '희망 회수일') sample = today;
+          if ([24, 45].includes(no) && item.label === '납부 마감일') sample = offsetDate(today, 1);
+          if ([8, 9, 14, 44].includes(no) && item.label === '이사 예정일') sample = offsetDate(today, 5);
+          if (no === 44 && item.label === '희망 날짜') {
+            sample = this.context.installationMoveDate ? nextWeekday(this.context.installationMoveDate) : nextWeekday(today);
+          }
+        }
+        if (item.label === '인증번호') sample = this.context.otpCode;
+        if (item.label === '카드번호' && this.context.issuer?.last4) sample = '000000000000' + this.context.issuer.last4;
         const keyboard = type === 'password' ? 'numeric' : type === 'tel' ? 'tel' : type === 'email' ? 'email' : undefined;
         return {
           ...item, sample, id: `field-${index}`, type, inputMode: keyboard, required: item.required !== false && !item.readonly,
@@ -1186,9 +1238,7 @@
           ];
         }
       }
-      if (no === 10 && screen.id === 'transferStatusList' && this.#transferCancelled) {
-        message.items = [{ title: '직수 정수기 명의변경 신청', detail: 'NC-261125-001 · WPU-1000 · 취소 완료' }];
-      }
+
       if (no === 10 && screen.id === 'S04' && this.#transferPayment.arrears) {
         message.items = items.map((item) => item.title === '미납금(당월 미포함)' ? { ...item, detail: '0원' } : item);
       }
@@ -1240,11 +1290,8 @@
         const recipients = this.context.documentRecipients ?? {};
         message.text = `${this.context.document} 발송 요청 정보를 확인했어요. 실제 발송 여부는 담당 상담사가 확인할 수 있어요.`;
         message.items = [
-          { title: '요청 서류', detail: this.context.document },
-          { title: '발송 구분', detail: this.context.recurring ? '매월 정기 발송' : '일회성 발송' },
+          ...this.documentDeliveryItems(no, screen),
           { title: '발송 방식', detail: this.context.channel },
-          this.context.documentPeriod && { title: '서류 기간', detail: this.context.documentPeriod },
-          this.context.documentSchedule && { title: '정기 발송일', detail: this.context.documentSchedule },
           recipients.email && { title: '수신 이메일', detail: recipients.email },
           recipients.fax && { title: '수신 팩스', detail: recipients.fax }
         ].filter(Boolean);
@@ -1372,12 +1419,59 @@
       this.messages.push(message);
     }
 
+    documentDeliveryItems(no, screen) {
+      const context = this.context;
+      if (no === 19 && context.document) {
+        return [{ title: '발송 문서', detail: context.document },
+          ...Object.entries(context.billDocumentSettings ?? {}).map(([title, detail]) => ({ title, detail })),
+          { title: '정기 발송일', detail: screen.id === 'billMonthlyChannel' ? context.documentSchedule : undefined }]
+          .filter(({ detail }) => detail);
+      }
+      if ([20, 21].includes(no) && context.terminationDocumentContracts?.length) {
+        const inquiry = screen.delivery?.target === 'terminationInquirySent';
+        return [
+          { title: '발송 문서', detail: no === 21 ? '해약확인서' : inquiry ? '해약 위약금 문의내역서' : '해약 위약금 산정내역서' },
+          { title: '대상 계약', detail: context.terminationDocumentContracts.map(({ label }) => label).join(' · ') },
+          { title: '출력 구분', detail: screen.delivery?.format },
+          ...(inquiry ? context.terminationDocumentRequest ?? [] : [])
+        ].filter(({ detail }) => detail);
+      }
+      if (no === 22 && context.serviceDocumentRecord) {
+        const { product, code, date } = context.serviceDocumentRecord;
+        return [
+          { title: '발송 문서', detail: '서비스처리내역확인서' },
+          { title: '대상 제품', detail: product + ' · ' + code },
+          { title: '서비스 종류', detail: context.serviceKind },
+          { title: '조회 기간', detail: context.documentPeriod },
+          { title: '서비스 처리일', detail: date }
+        ];
+      }
+      if (no === 23 && context.cardReceiptTransaction) {
+        const slip = screen.id === 's4';
+        return [{ title: '요청 문서', detail: slip ? '카드매출전표 · 상담사 확인' : '카드영수증' },
+          ...context.cardReceiptTransaction, { title: '조회 기간', detail: context.cardReceiptPeriod }];
+      }
+      if (no === 37 && context.document) {
+        return [
+          { title: '요청 서류', detail: context.document },
+          { title: '대상 계약', detail: context.companyDocumentContract },
+          { title: '발송 구분', detail: context.recurring ? '매월 정기 발송' : '일회성 발송' },
+          { title: '서류 기간', detail: context.documentPeriod },
+          { title: '정기 발송일', detail: context.documentSchedule }
+        ].filter(({ detail }) => detail);
+      }
+      return [];
+    }
+
     showRequestContext(no, id, message) {
       const context = this.context;
       const prepend = (rows) => {
         const existing = new Set(message.items.map(({ title }) => title));
         message.items = [...rows.filter(({ title, detail }) => detail && !existing.has(title)), ...message.items];
       };
+      if (this.screen.delivery || no === 23 && id === 's4') {
+        prepend(this.documentDeliveryItems(no, this.screen));
+      }
       if (no === 25) {
         if (id === 'giroMergeContracts') {
           prepend([{ title: '확인한 지로 계약', detail: context.giroSourceContract }]);
@@ -1412,6 +1506,13 @@
       if (no === 27 && ['s2', 's4', 'splitSelection', 'splitAllConfirm'].includes(id) && context.representativeContract) {
         prepend([{ title: '대표 계약', detail: context.representativeContract },
           { title: '현재 묶인 계약', detail: auditFlows[27].groupMembers.join(' · ') }]);
+      }
+      if (no === 29 && ['thirdPartyFilterReview', 's7'].includes(id)) {
+        prepend(context.filterPickupContact ?? []);
+      }
+      if (no === 29 && id === 'filterUpcoming') {
+        const [year, month] = offsetDate(estimateDateRange().today.slice(0, 7) + '-01', 32).split('-');
+        prepend([{ title: '배송 예정월', detail: year + '년 ' + Number(month) + '월' }]);
       }
       if (no === 29 && ['s4', 'filterRegisteredAddress', 'filterAddressScope', 'filterChangedAddress', 'filterAddressOnly', 's5', 'filterAddressSaved',
         'filterQuantityReview', 'filterOldAddress', 'filterRecoveryReview', 'filterUndeliveredReview', 'filterPreDispatch'].includes(id)) {
@@ -1522,10 +1623,13 @@
           }
           break;
         case 44:
-          if (context.installationProduct && ['s4', 's5', 's6', 'installationApplicant', 'installationMoveDate',
+          if (context.installationProduct && ['s3', 's4', 's5', 's6', 'installationApplicant', 'installationMoveDate',
             'installationBookingReview', 'installationMultipleCustomers', 'valveChoice', 's7', 'valveBooked', 'installationNotice', 'E8'].includes(id)) {
             const appointment = context.installationAppointment ?? context.installationVisitDraft;
             const items = [detail('재설치할 제품', receiptReason(context.installationProduct))];
+            if (context.installationPlace && ['s3', 's4', 's5', 'installationBookingReview', 's7', 'valveBooked'].includes(id)) {
+              items.push(detail('설치 장소', context.installationPlace));
+            }
             if (appointment && ['s6', 'installationBookingReview', 's7', 'valveBooked', 'E8'].includes(id)) {
               items.push(detail('방문 주소', appointment.address));
               if (id === 'installationBookingReview') {
@@ -1597,6 +1701,7 @@
       if (this.scenario.no === 45) {
           const prepaid = this.context.prepaid;
           if (key === '선납 기간') return prepaid ? `${prepaid.months}개월` : '기간 확인 필요';
+          if (key === '선납 할인율') return prepaid ? `${prepaid.rate}%` : '할인율 확인 필요';
           if (key === '선납 금액') return prepaid ? prepaid.amount.toLocaleString('ko-KR') + '원' : '금액 확인 필요';
           if (key === '선납 시작 회차') return prepaid?.start ? `${prepaid.start}회차` : '회차 확인 필요';
           if (key === '선납 적용 회차') return prepaid?.start ? `${prepaid.start}~${prepaid.start + prepaid.months - 1}회차` : '회차 확인 필요';
@@ -1810,22 +1915,25 @@
         const record = message.items.find(({ title }) => title === '결제정보');
         if (record) {
           const [method, instrument, day] = record.detail.split('\n');
-          const updated = this.#editedPaymentMethods[id];
-          const current = updated ?? `${method.replace(/^출금유형 /, '')} · ${instrument}`;
           const contract = id === 'bundlePaymentDetails' ? '정수기·공기청정기 묶음' : message.items[0].title;
+          const updated = this.editedPaymentInstrument(contract);
+          const current = updated?.display ?? `${method.replace(/^출금유형 /, '')} · ${instrument}`;
           const summary = message.items.find(({ title }) => title === '청구·납부');
           const testCase = this.demoPaymentEditCase();
           const bundled = id === 'bundlePaymentDetails';
           const naver = id === 'naverPaymentDetails';
-          const paid = Boolean(summary?.detail.includes('당월 요금 납부 여부 납부 완료')) || bundled && testCase === 'paidBundle';
+          const settled = this.#settledBillPayments.get(this.billPaymentKey(contract));
+          const paid = Boolean(settled?.current || summary?.detail.includes('당월 요금 납부 여부 납부 완료')
+            || bundled && testCase === 'paidBundle');
           const arrears = naver ? testCase === 'naverArrears' ? 3 : 2 : 0;
-          if (summary && bundled && paid) summary.detail = summary.detail.replace('당월 요금 납부 여부 납부 미완료', '당월 요금 납부 여부 납부 완료');
+          if (summary && paid) summary.detail = this.reviewedBillSummary(summary.detail, { ...settled, current: paid });
+          else if (summary && settled?.past) summary.detail = this.reviewedBillSummary(summary.detail, settled);
           if (naver) {
             if (testCase === 'naverArrears' && summary) summary.detail = summary.detail.replace('33,800원', '50,700원');
             message.items.push({ title: '미납 회차', detail: `${arrears}회` });
           }
           this.context.paymentEdit = { id, contract, current, day, bundled, naver, paid, arrears };
-          if (updated) record.detail = `${updated}\n${day}`;
+          if (updated) record.detail = `${updated.display}\n${day}`;
         }
       } else if (id === 'naverArrearsApplication') {
         this.context.paymentEdit = { contract: message.items[0].detail, current: '', day: '' };
@@ -1842,7 +1950,8 @@
         if (['S04', 'S05', '$auth'].includes(id)) message.recordGroups = [{ items: message.items, compact: true }];
       } else if (id === 'S08' && newMethod) {
         message.items = [{ title: '대상 계약', detail: target.contract },
-          ...(target.current ? [{ title: '변경 전 결제수단', detail: target.current }] : []), ...message.items];
+          ...(target.current ? [{ title: '변경 전 결제수단', detail: target.current }] : []), ...message.items,
+          { title: '적용 시점', detail: target.paid ? '다음 달 납부부터' : '이번 달 납부부터' }];
       }
     }
 
@@ -1850,9 +1959,55 @@
       this.context.paymentEditEvents = [...(this.context.paymentEditEvents ?? []), event];
     }
 
+    paymentEditKey(product) {
+      const owner = this.#sessionIdentity;
+      return owner && product ? `${normalize(owner.name)}:${normalize(owner.phone)}:${product}` : null;
+    }
+
+    editedPaymentInstrument(product = this.context.product) {
+      const key = this.paymentEditKey(product);
+      return key && this.context.billingVerified ? this.#editedPaymentMethods[key] : undefined;
+    }
+
     billPaymentKey(product = this.context.product) {
-      if (!this.#sessionIdentity || !this.context.billingVerified || !product) return '';
-      return normalize(this.#sessionIdentity.phone) + ':' + estimateDateRange().today.slice(0, 7) + ':' + product;
+      const key = this.paymentEditKey(product);
+      return key && this.context.billingVerified ? key + ':' + estimateDateRange().today.slice(0, 7) : '';
+    }
+
+    reviewedBillSummary(detail, paid) {
+      const cleared = paid.past ? detail.replace(/미납금\(당월 미포함\) \d[\d,]*원/u, '미납금(당월 미포함) 0원') : detail;
+      return paid.current ? cleared.replace('당월 요금 납부 여부 납부 미완료', '당월 요금 납부 여부 납부 완료') : cleared;
+    }
+
+    currentPaymentItems(receipt) {
+      const product = this.context.product;
+      const model = { '직수 정수기': 'WPU-1000', '공기청정기': 'ACL-1000', 전기레인지: 'ERA-1000' }[product];
+      const target = [product, model].filter(Boolean).join(' · ');
+      return [
+        { title: '당월 납부 상태', detail: '납부 완료' },
+        { title: '납부 대상', detail: target },
+        { title: '납부 금액', detail: billingAmountText(receipt.amounts.current) },
+        { title: '납부 방법', detail: receipt.method },
+        ...(receipt.amounts.past ? [{ title: '이전 미납금을 포함한 결제액', detail: billingAmountText(receipt.total) }] : [])
+      ];
+    }
+
+    showReviewedCurrentPayment(screen) {
+      if (!['waterPaymentStatus', 'airPaymentStatus', 'S04', 'S05', 'S06', 'electricPaymentToday', 'paymentBefore'].includes(screen)) return false;
+      const paid = this.#settledBillPayments.get(this.billPaymentKey());
+      if (screen === 'airPaymentStatus' && !paid?.past) return false;
+      if (!paid?.current) {
+        if (screen !== 'airPaymentStatus') return false;
+        this.execute('airMonthlyUnpaid');
+        return true;
+      }
+      const items = this.currentPaymentItems(paid.current);
+      this.context.verifiedMonthReceipt = items;
+      this.synthetic('선택하신 계약의 이번 달 요금 납부가 확인됐어요.', {
+        id: 'reviewedCurrentPayment', kind: 'result', items,
+        actions: [['구독료 입금 내역 확인', '@39'], ['다른 계약 확인', 'monthlyPaymentList'], ['추가 문의', '$menu'], ['상담 종료', '$finish']]
+      });
+      return true;
     }
 
     continueAfterBillPayment(screen) {
@@ -1871,9 +2026,20 @@
         : ['S02', 'airArrears', 'dishwasherArrears'].includes(screen) && settled.past;
       const alreadyPaid = paymentScope.length > 0 && paymentScope.every((term) => settled[term]);
       if (!paidDetail && !alreadyPaid) return false;
+      const terms = no === 5 ? ['past'] : airRequest ? ['current', 'past']
+        : paymentScope.length ? paymentScope : ['current'];
+      const receipts = terms.map((term) => [term, settled[term]]).filter(([, receipt]) => receipt);
+      const [first, second] = receipts;
+      const compact = first && (!second || first[1] === second[1]);
+      const result = ([term, receipt], amount, prefix = '') => [
+        { title: `${prefix}납부 금액`, detail: billingAmountText(amount ?? receipt.amounts[term]) },
+        { title: `${prefix}납부 방법`, detail: receipt.method }
+      ];
+      const paymentItems = compact ? result(first, second && first[1].total)
+        : receipts.flatMap((entry) => result(entry, undefined, entry[0] === 'current' ? '당월 ' : '이전 미납금 '));
       this.synthetic('이 대화에서 확인한 해당 요금은 이미 납부됐어요.', {
         id: 'billPaymentAlreadySettled', kind: 'result',
-        items: [{ title: '납부 대상', detail: this.context.product }, { title: '납부 상태', detail: '납부 완료' }],
+        items: [{ title: '납부 대상', detail: this.context.product }, { title: '납부 상태', detail: '납부 완료' }, ...paymentItems],
         actions: [['다른 계약 보기', no === 4 ? 'chargeContract' : 'arrearsContract'], ['추가 문의', '$menu'], ['상담 종료', '$finish']]
       });
       return true;
@@ -1889,9 +2055,17 @@
       }
       const target = this.context.paymentEdit;
       const payment = this.context.payment;
-      if (target?.id && payment) {
-        const method = payment.account ? '계좌 자동이체 · ' + payment.bank : payment.title + ' 자동납부';
-        this.#editedPaymentMethods = { ...this.#editedPaymentMethods, [target.id]: `${method} · ${payment.masked}` };
+      const key = this.paymentEditKey(target?.contract);
+      if (target?.id && payment && key) {
+        const title = payment.account ? payment.bank : payment.title;
+        const method = payment.account ? '계좌 자동이체' : '신용·체크카드 자동납부';
+        const month = estimateDateRange().today.slice(0, 7);
+        const instrument = [title === '신용·체크카드' ? undefined : title, payment.masked].filter(Boolean).join(' · ');
+        this.#editedPaymentMethods[key] = {
+          title, method, instrument, masked: payment.masked, kind: payment.account ? 'transfer' : 'saved',
+          display: `${method} · ${instrument}`,
+          appliesFrom: target.paid ? offsetDate(`${month}-01`, 32).slice(0, 7) : month
+        };
       }
       this.recordPaymentEditEvent('IF_AICC_P021');
       this.execute('S08');
@@ -1922,6 +2096,28 @@
         id: '$externalServiceProvider', kind: 'handoff', items: [{ title: '서비스 대행업체', detail: provider }],
         actions: [['대행업체 연락처 안내', '@41'], ['제품 다시 선택', back]]
       });
+    }
+
+    applyTransferRecordDisplay(screen) {
+      if (['transferStatusList', 'transferCancelList'].includes(screen.id)) {
+        const cancel = screen.id === 'transferCancelList';
+        const records = [...this.#transferApplications.values()].filter((record) => !cancel || !record.cancelled);
+        screen.items = records.map((record) => ({
+          title: transferLabel(record), detail: `${record.number} · ${record.model} · ${record.cancelled ? '취소 완료' : '신청 접수'}`
+        }));
+        screen.explicitActions = [
+          ...records.map((record) => [transferLabel(record) + ' 선택', cancel ? '$reviewTransferCancellation' : '$viewTransferApplication']),
+          ...screen.explicitActions.filter(([label]) => !label.endsWith('선택'))
+        ];
+        return;
+      }
+      const record = this.#transferApplications.get(this.context.transferReceipt);
+      if (!record || !['S07', 'S08', 'transferPending', 'transferCancelConfirm', 'transferCancelled', 'transferAlreadyCancelled'].includes(screen.id)) return;
+      screen.items = [
+        { title: '접수번호', detail: record.number },
+        { title: '대상 계약', detail: `${record.product} · ${record.model}` },
+        ...(screen.items ?? []).filter(({ title }) => !['접수번호', '대상 계약', '대상 제품'].includes(title))
+      ];
     }
 
     transferAirScreen() {
@@ -2370,9 +2566,6 @@
         && (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(input) || input > estimateDateRange().today.slice(0, 7))) {
         return '이미 발행된 월을 YYYY-MM 형식으로 입력해 주세요.';
       }
-      if (!error && this.scenario.no === 28 && field.label === '유선 전화번호' && /^01[016789]/.test(input.replace(/\D/g, ''))) {
-        return '휴대폰 번호는 ‘계약자 휴대번호 변경’에서 입력해 주세요.';
-      }
       if (!error && this.scenario.no === 31 && field.label === '사용 평수' && !/^[1-9]\d*(?:\.\d+)?$/.test(input)) {
         return '사용 평수를 0보다 큰 숫자로 입력해 주세요.';
       }
@@ -2398,8 +2591,6 @@
         }
         if (input < today) return '오늘 이후 날짜를 입력해 주세요.';
       }
-      if (!error && this.scenario.no === 44 && field.label === '방문 연락처' && input
-        && !/^01[016789]\d{7,8}$/.test(input.replace(/\D/g, ''))) return '휴대폰 번호를 확인해 주세요.';
       if (!error && input && this.scenario.no === 7 && field.type === 'date') {
         const { today, until } = estimateDateRange();
         if (input < today || input > until) return '오늘부터 한 달 이내의 날짜를 입력해 주세요.';
@@ -2496,6 +2687,21 @@
     capture(label, values, card, actionId = '') {
       const screen = this.screen.id;
       const no = this.scenario.no;
+      if (no === 10 && this.isKnownSessionOwner()) {
+        const number = values['명의변경 접수번호'];
+        if (number) this.context.transferReceipt = number.toUpperCase();
+        if (['transferStatusList', 'transferCancelList'].includes(screen)) {
+          const selected = [...this.#transferApplications.values()].find((record) => label === transferLabel(record) + ' 선택');
+          if (selected) this.context.transferReceipt = selected.number;
+        }
+        if ((screen === 'transfereeConsent' && label === '동의하고 신청하기') || (screen === 'transfereePapers' && label === '신청 접수')) {
+          const picked = transferContracts[this.context.transferTarget];
+          if (picked) {
+            this.#transferApplications.set(picked.number, picked);
+            this.context.transferReceipt = picked.number;
+          }
+        }
+      }
       if (no === 10 && ['transfereePersonal', 'transfereeBusiness'].includes(screen) && values.이름 && values['휴대폰 번호']) {
         this.context.transfereePreview = [
           { title: '새 계약자', detail: maskCustomerField('계약자 이름', values.이름) },
@@ -2643,8 +2849,11 @@
       if (no === 44) {
         if (label === '직수 정수기 재설치 선택') this.context.installationProduct = '직수 정수기 WPU-1000';
         if (label === '식기세척기 재설치 선택') this.context.installationProduct = '식기세척기 DWA-2000';
-        if (screen === 's2') this.context.installationProduct = values['제품명 또는 모델명'];
-        if (screen === 's5') {
+        if (screen === 's2') {
+          this.context.installationProduct = values['제품명 또는 모델명'];
+          this.context.installationPlace = receiptReason(values['설치 장소'] ?? '');
+        }
+        if (screen === 's4' || screen === 's5') {
           this.context.installationMoveDate = undefined;
           this.context.installationAfterMove = label === '이사 후 설치 환경 확인';
           this.context.installationValve = undefined;
@@ -2767,6 +2976,12 @@
       }
       if (no === 27 && screen === 'splitSelection') this.context.splitSelectedContract = values['분리할 계약'];
       if (no === 29) {
+        if (screen === 's6' && values.주소 && values['휴대폰 번호']) {
+          this.context.filterPickupContact = [
+            { title: '회수할 주소', detail: customerAddressDistrict(values.주소) },
+            { title: '회수 연락처', detail: maskNumber(values['휴대폰 번호']) }
+          ];
+        }
         if (screen === 'filterLookup') {
           const contract = values['계약 또는 제품명'];
           this.context.filterContract = paymentContractDisplay(contract);
@@ -2849,7 +3064,7 @@
         if (months) {
           const rate = years ? 2 + years * 2 : 0;
           const subtotal = 29900 * months;
-          this.context.prepaid = { months, start: years ? 12 : undefined,
+          this.context.prepaid = { months, rate, start: years ? 12 : undefined,
             amount: rate ? Math.round(subtotal * (100 - rate) / 100) : subtotal };
         }
         const start = screen === 'prepaidStartChoice' && /^(12|13)회차/.exec(label)?.[1];
@@ -2940,7 +3155,9 @@
       if (no === 37) {
         if (screen === 's1') {
           this.context.document = label;
+          this.context.companyDocumentContract = undefined;
         }
+        if (screen === 's3') this.context.companyDocumentContract = paymentContractDisplay(values['계약 또는 제품명']);
         if (['s1', 's5'].includes(screen)) {
           Object.assign(this.context, {
             recurring: screen === 's5' && label === '정기성',
@@ -3188,7 +3405,14 @@
         if (key && terms.length) {
           const settled = this.#settledBillPayments.get(key) ?? {};
           if (terms.some((term) => settled[term]) && this.continueAfterBillPayment(this.context.paymentOptions)) return;
-          for (const term of terms) settled[term] = true;
+          const total = this.context.paymentAmount;
+          const past = terms.length > 1 ? auditFlows[4].screens.chargePast.paymentAmount : total;
+          const { account, bank, masked, title, registered } = this.context.payment;
+          const method = account ? (registered ? '등록계좌 이체' : '실시간 계좌이체') : (registered ? '등록 카드 결제' : '카드 결제');
+          const receipt = { total, amounts: {}, method: `${method} · ${account ? bank : title} · ${masked}` };
+          if (terms.includes('past')) receipt.amounts.past = past;
+          if (terms.includes('current')) receipt.amounts.current = total - (receipt.amounts.past ?? 0);
+          for (const term of terms) settled[term] = receipt;
           this.#settledBillPayments.set(key, settled);
         }
       }
@@ -3281,10 +3505,22 @@
         case '$handoff': {
           const laterPhase = no >= 18;
           const hasSummary = handoffSummaryScreens[no]?.includes(screen);
-          const keepDetails = laterPhase || hasSummary || this.context.handoffDetails?.length;
+          const { phoneVerified, serviceVisit, deliveryOrderKey } = this.context;
+          const visitHandoff = phoneVerified && serviceVisit && ((no === 14 && ['S06', 'S07', 'S08'].includes(screen))
+            || (no === 15 && screen === 'S07'));
+          const deliveryHandoff = phoneVerified && deliveryOrderKey && no === 17 && screen === 'noDeliveryDates';
+          const keepDetails = laterPhase || hasSummary || visitHandoff || deliveryHandoff || this.context.handoffDetails?.length;
           const items = keepDetails && screen === '$handoff'
-            ? this.screen.items.filter(({ title }) => title !== '운영시간 안내')
+            ? this.screen.items.filter(({ title }) => !['운영시간 안내', '상담사 운영시간'].includes(title))
             : [{ title: '상담 분류', detail: this.scenario.displayTitle || this.scenario.title }];
+          if (visitHandoff) {
+            items.push(...this.visitItems(serviceVisit)
+              .filter(({ title }) => ['접수번호', '접수제품', '방문 예정일'].includes(title)));
+          }
+          if (deliveryHandoff) {
+            items.push(...this.deliveryItems()
+              .filter(({ title }) => ['주문번호', '제품명', '배송일자'].includes(title)));
+          }
           if (no === 21 && screen === 's3') {
             items.push(...(this.context.terminationDocumentContracts ?? []).map(({ label: detail }) => ({ title: '대상 계약', detail })),
               { title: '상담 사유', detail: '제품 회수 완료 · 해약 확정 여부 다음 날 재확인' });
@@ -3302,9 +3538,7 @@
               actions: [['채팅 상담 연결 요청', '$chatHandoffReview'], ['다른 문의', '$menu']]
             });
           } else {
-            this.synthetic(laterPhase
-              ? '고객님, 바로 연결해 드리지 못해 정말 죄송합니다.\n지금은 상담사 운영시간이 아니예요.\n상담사 전화 예약을 남기시면 운영시간이 시작될 때 연락드릴게요.'
-              : '지금은 상담사 운영시간이 아니에요. 전화 상담을 요청하시면 운영시간에 상담을 이어갈 수 있어요.', {
+            this.synthetic('지금은 상담사 운영 시간이 아니에요. 서비스 접수를 진행하거나 전화 상담을 예약할 수 있어요.', {
               id: '$handoff', kind: 'handoff', items: [...items, {
                 title: laterPhase ? '운영시간 안내' : '상담사 운영시간', detail: laterPhase ? '평일 09~18시' : '평일 09:00–18:00'
               }],
@@ -3469,7 +3703,12 @@
             ['name', 'phone', businessRegistration], '$auditSendOtp', '인증번호 받기');
           break;
         case '$auditSendOtp':
-          this.#pendingIdentity = { name: values.이름, phone: values['휴대폰 번호'] };
+          this.#pendingIdentity = {
+            name: values.이름,
+            phone: values['휴대폰 번호'],
+            businessMatches: !businessSmsScenarios.has(no) || this.context.smsApplicantType !== 'business'
+              || normalize(values['사업자등록번호']) === normalize(businessRegistration.sample)
+          };
           this.context.otpTries = 0;
           this.issueOtp();
           this.synthetic('인증 문자에 있는 6자리 번호를 3분 안에 입력해 주세요.', {
@@ -3520,11 +3759,15 @@
             break;
           }
           if (this.context.otpCode && values['인증번호'] === this.context.otpCode) {
-            const { name, phone } = this.#pendingIdentity;
-            this.#sessionIdentity = { name, phone };
+            const { name, phone, businessMatches } = this.#pendingIdentity;
             this.#pendingIdentity = null;
             this.context.otpCode = undefined;
             this.context.otpExpiresAt = undefined;
+            if (shared && businessMatches === false) {
+              this.execute(this.context.auditAuth?.failure ?? '$handoff');
+              break;
+            }
+            this.#sessionIdentity = { name, phone };
             this.applyVerifiedIdentity();
             this.execute(shared ? this.context.auditAuth?.success ?? '$finish' : this.screen.auth?.success ?? phoneSuccess[no]);
           } else {
@@ -3706,22 +3949,34 @@
           else this.execute(next);
           break;
         }
-        case '$viewTransferApplication':
-          this.execute(this.#transferCancelled ? 'transferAlreadyCancelled' : 'transferPending');
+        case '$viewTransferApplication': {
+          const record = this.#transferApplications.get(this.context.transferReceipt);
+          this.execute(record ? record.cancelled ? 'transferAlreadyCancelled' : 'transferPending' : 'transferStatusUnavailable');
           break;
+        }
         case '$viewTransferAir':
           this.execute(this.transferAirScreen());
           break;
-        case '$reviewTransferCancellation':
-          this.execute(this.#transferCancelled ? 'transferAlreadyCancelled' : 'transferCancelConfirm');
+        case '$reviewTransferCancellation': {
+          const record = this.#transferApplications.get(this.context.transferReceipt);
+          this.execute(record ? record.cancelled ? 'transferAlreadyCancelled' : 'transferCancelConfirm' : 'transferNoRequest');
           break;
-        case '$openTransferCancellation':
-          this.execute(this.#transferCancelled ? 'transferCancelEmpty' : 'transferCancelList');
+        }
+        case '$openTransferCancellation': {
+          const pending = [...this.#transferApplications.values()].filter(({ cancelled }) => !cancelled).length;
+          this.execute(pending === 1 ? 'transferCancelList' : pending === 0 ? 'transferCancelEmpty' : 'transferCancelMultiple');
           break;
-        case '$cancelTransferApplication':
-          this.#transferCancelled = true;
+        }
+        case '$cancelTransferApplication': {
+          const record = this.#transferApplications.get(this.context.transferReceipt);
+          if (!record || !this.isKnownSessionOwner()) {
+            this.execute('transferNoRequest');
+            break;
+          }
+          this.#transferApplications.set(record.number, { ...record, cancelled: true });
           this.execute('transferCancelled');
           break;
+        }
         case '$retryVisitApplicant':
           this.#sessionIdentity = null;
           this.#pendingIdentity = null;
@@ -3954,12 +4209,13 @@
           this.context.receiptRecipient = undefined;
           this.execute('approvedReceiptDelivery');
           break;
-        case '$slipDestination':
+        case '$slipDestination': {
+          const field = label === '이메일' ? 'email' : label === '팩스' ? 'fax' : 'phone';
           this.context.channel = label;
-          this.form('상담사에게 전달할 수신처를 입력해 주세요.', [
-            label === '이메일' ? 'email' : label === '팩스' ? 'fax' : 'phone'
-          ], '$slipHandoff', '수신처 확인', { advanceOnSubmit: true });
+          this.form('상담사에게 전달할 ' + fieldTemplates[field].label + '를 입력해 주세요.', [field],
+            '$slipHandoff', '수신처 확인', { advanceOnSubmit: true, items: this.documentDeliveryItems(no, this.screen) });
           break;
+        }
         case '$slipHandoff':
           this.context.cardSlipHandoff = [
             ...(this.context.cardReceiptTransaction ?? []),
@@ -4189,7 +4445,13 @@
       this.context.deliveryTarget = target;
       const faxField = no === 37 ? { ...fieldTemplates.fax, label: 'FAX 번호' } : 'fax';
       const fields = no === 41 || !email && !fax ? ['phone'] : [email && 'email', fax && faxField].filter(Boolean);
-      this.form('문서를 받으실 수신처를 입력해 주세요.', fields, '$deliverNow', '발송 요청');
+      const items = this.documentDeliveryItems(no, this.screen);
+      if (items.length) items.push({ title: '발송 방법', detail: this.context.channel });
+      const firstField = typeof fields[0] === 'string' ? fieldTemplates[fields[0]] : fields[0];
+      const prompt = items.length && fields.length === 1
+        ? '문서를 받으실 ' + firstField.label + '를 입력해 주세요.'
+        : '문서를 받으실 수신처를 입력해 주세요.';
+      this.form(prompt, fields, '$deliverNow', '발송 요청', { items });
     }
   }
 

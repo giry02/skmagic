@@ -123,6 +123,7 @@
           actionMenu: paymentDetailMenu
         },
         airPaymentStatus: resolved('@5'),
+        airMonthlyUnpaid: monthlyUnpaidResult('공기청정기 · ACL-1000', withinPaymentDate),
         waterPaymentStatus: resolved('S04'),
         monthlyPaymentList: choice('당월 납부 결과를 확인할 계약을 선택해 주세요.', [
           ['직수 정수기 선택', 'waterPaymentStatus'], ['공기청정기 선택', 'airPaymentStatus'],
@@ -731,7 +732,7 @@
           { label: '명의변경 접수번호', placeholder: '접수번호 입력', sample: 'NC-261125-001' }
         ], [['접수 확인', 'transferStatusLookup'], ['뒤로', 'transferStatusList']], { lookupOnSubmit: true }),
         transferStatusLookup: { resolve: { default: 'transferStatusUnavailable', rules: [
-          { target: '$viewTransferApplication', fields: ['명의변경 접수번호'], match: '^NC-261125-001$' },
+          { target: '$viewTransferApplication', fields: ['명의변경 접수번호'], match: '^NC-261125-00[13]$' },
           { target: 'transferUnderReview', fields: ['명의변경 접수번호'], match: '^NC-261125-002$' }
         ] } },
         transferStatusUnavailable: notice('진행 중인 신청이 조회되지 않아요. 완료됐거나 홈페이지에서 직접 신청한 내역은 서비스센터에서 확인해 주세요.', [
@@ -741,7 +742,7 @@
           ['다른 접수 조회', 'transferStatusList'], ['상담사 연결', '$handoff']
         ], [item('접수번호', 'NC-261125-002'), item('진행 상태', '명의변경 완료 대기')]),
         transferPending: result('명의변경 신청이 접수되어 후속 확인을 기다리고 있어요.', [
-          ['취소 가능 여부 확인', 'transferCancelCheck'], ['다른 접수 조회', 'transferStatusList']
+          ['취소 가능 여부 확인', '$reviewTransferCancellation'], ['다른 접수 조회', 'transferStatusList']
         ], [item('접수번호', 'NC-261125-001'), item('대상 계약', '직수 정수기 · WPU-1000'), item('진행 상태', '신청 접수')]),
         transferCancelCheck: { resolve: { default: '$openTransferCancellation' } },
         transferCancelList: choice('취소하려는 신청을 선택해 주세요. 완료되거나 이미 취소된 신청은 목록에 표시되지 않아요.', [
@@ -751,12 +752,15 @@
           ['상담사 연결', '$handoff'], ['다른 접수번호 입력', 'transferCancelNumber'],
           ['신청 상태 확인', 'transferStatusList'], ['뒤로', 'transferPurpose']
         ]),
+        transferCancelMultiple: handoff('진행 중인 명의변경 신청이 여러 건이에요. 취소하실 신청을 상담사에게 확인해 주세요.', [
+          ['상담사 연결', '$handoff'], ['다른 문의', '$menu']
+        ]),
         transferCancelNumber: field('확인할 명의변경 접수번호를 입력해 주세요.', [
           { label: '명의변경 접수번호', placeholder: '접수번호 입력', sample: 'NC-261125-099' }
         ], [['접수 확인', 'transferCancelLookup'], ['뒤로', 'transferCancelCheck']], { lookupOnSubmit: true }),
         transferCancelLookup: {
           resolve: { default: 'transferNoRequest', rules: [
-            { target: '$reviewTransferCancellation', fields: ['명의변경 접수번호'], match: '^NC-261125-001$' },
+            { target: '$reviewTransferCancellation', fields: ['명의변경 접수번호'], match: '^NC-261125-00[13]$' },
             { target: 'transferCancelUnavailable', fields: ['명의변경 접수번호'], match: '^NC-261125-002$' }
           ] }
         },

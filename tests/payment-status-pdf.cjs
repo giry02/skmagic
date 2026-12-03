@@ -271,3 +271,53 @@ test('membership fee details and a selected term inquiry preserve available foll
   assert.match(details(selected).공기청정기, /ACL-1000/);
   assert.equal(choose(term, '위약금 조회').screen.id, 'crossPackageEstimate');
 });
+
+test('confirmed payment records agree across billing detail, current-month history and duplicate protection', () => {
+  const chat = createChat(26);
+  chooseAirPay(chat, 4);
+  choose(chat, '등록 결제수단');
+  choose(chat, 'KB국민은행 선택');
+  choose(chat, 'PASS 전자서명');
+  choose(chat, '전자서명 확인');
+
+  choose(chat, '다른 계약 보기');
+  const repeat = details(choose(chat, '공기청정기 선택'));
+  assert.equal(repeat['납부 금액'], '79,600원');
+  assert.match(repeat['납부 방법'], /KB국민은행 · ••••-••••-4321/);
+
+  assert.equal(chat.start(1).screen.id, 'S02');
+  choose(chat, '공기청정기 선택');
+  const summary = details(choose(chat, '결제정보 상세 조회'))['청구·납부'];
+  assert.match(summary, /미납금\(당월 미포함\) 0원/);
+  assert.match(summary, /당월 요금 납부 여부 납부 완료/);
+  const receipt = details(choose(chat, '당월 납부 결과 확인'));
+  assert.equal(receipt['납부 금액'], '19,900원');
+  assert.equal(receipt['이전 미납금을 포함한 결제액'], '79,600원');
+  assert.match(receipt['납부 방법'], /KB국민은행 · ••••-••••-4321/);
+  const deposit = choose(chat, '구독료 입금 내역 확인');
+  assert.equal(deposit.scenario.no, 39);
+  assert.deepEqual(details(deposit), receipt);
+
+  chat.start(1);
+  const list = choose(chat, '당월 납부 결과 조회');
+  assert.match(details(list).공기청정기, /납부 완료/);
+  choose(chat, '직수 정수기 선택');
+  const water = details(choose(chat, '구독료 입금 내역 확인'));
+  assert.match(water['납부 대상'], /직수 정수기/);
+  assert.equal(water['납부 금액'], '29,900원');
+});
+
+test('after only the prior arrears are paid, current-month inquiry shows the remaining current state', () => {
+  const chat = createChat(26);
+  chooseAirPay(chat, 5);
+  choose(chat, '일회성 납부수단');
+  choose(chat, '실시간 계좌이체');
+  choose(chat, '신청 안 함');
+  choose(chat, 'PASS 전자서명', { 은행: '신한은행', 계좌번호: '000000001234', 생년월일: '900101' });
+  choose(chat, '전자서명 확인');
+  chat.start(1);
+  choose(chat, '당월 납부 결과 조회');
+  const result = choose(chat, '공기청정기 선택');
+  assert.equal(result.screen.id, 'airMonthlyUnpaid');
+  assert.equal(details(result)['당월 납부 상태'], '납부 미완료');
+});

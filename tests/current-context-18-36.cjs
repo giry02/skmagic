@@ -126,7 +126,7 @@ test("advance contact note shows the selected appointment number, date and maske
   authenticate(chat);
   choose(chat, "방문 주소 확인", { 주소: registered });
   const appointment = choose(chat, "직수 정수기 접수 선택");
-  choose(chat, "계속하기");
+  assert.ok(appointment.actions.every(({ label }) => label !== "계속하기"));
   const note = choose(chat, "사전 연락 요청");
   assert.equal(note.screen.id, "visitCallbackNote");
   for (const key of ["접수번호", "접수제품", "방문 예정일", "방문 연락처"]) {
@@ -142,7 +142,7 @@ test("pickup fields distinguish the current request date from the user's propose
   authenticate(chat);
   choose(chat, "회수 계약 조회", { "계약 또는 제품명": "SK-261125-035" });
   const record = choose(chat, "회수일·기사 연락");
-  choose(chat, "계속하기");
+  assert.ok(record.actions.every(({ label }) => label !== "계속하기"));
   const scheduling = choose(chat, "회수일 변경");
   assert.equal(row(scheduling, "대상 계약"), row(record, "대상 계약"));
   assert.equal(row(scheduling, "현재 회수 요청일"), row(record, "회수 요청일"));

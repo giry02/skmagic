@@ -134,7 +134,7 @@ test('DS34 and DS36 carry the selected visit into staff review without claiming 
   const visit = begin(34);
   verifyPhone(visit);
   submitInput(visit, { 주소: address });
-  sequence(visit, '직수 정수기 접수 선택', '계속하기', '사전 연락 요청');
+  sequence(visit, '직수 정수기 접수 선택', '사전 연락 요청');
   const visitReview = submitInput(visit, { '요청 사항': '오전에 연락해 주세요' });
   assert.match(visitReview.messages.at(-1).text, /실제 전달.*운영 환경/);
   assert.equal(items(choose(visit, '상담 요청 안내'))['접수번호'], items(visitReview)['접수번호']);
@@ -143,7 +143,7 @@ test('DS34 and DS36 carry the selected visit into staff review without claiming 
   choose(pickup, '제품 회수');
   verifyPhone(pickup);
   submitInput(pickup, { '계약 또는 제품명': 'SK-261125-037' });
-  sequence(pickup, '회수일·기사 연락', '계속하기', '회수일 변경', '방문 담당자에게 전달');
+  sequence(pickup, '회수일·기사 연락', '회수일 변경', '방문 담당자에게 전달');
   const pickupReview = submitInput(pickup, { '요청 내용': '오후에 연락해 주세요' });
   assert.match(pickupReview.messages.at(-1).text, /실제 전달.*운영 환경/);
   assert.equal(items(pickupReview)['요청 사항'], '오후에 연락해 주세요');
@@ -151,6 +151,14 @@ test('DS34 and DS36 carry the selected visit into staff review without claiming 
 });
 
 test('DS39 C04/C09 keeps the selected contract and displays the owner-account and source refund schedule', () => {
+  const paid = begin(39);
+  choose(paid, '이번 달 납부 결과');
+  submitInput(paid, { '계약 또는 제품명': 'SK-261125-039' });
+  verifyPass(paid);
+  assert.equal(items(paid.getState())['대상 계약'], 'SK-••••-5039');
+  assert.equal(items(paid.getState())['당월 납부 상태'], '납부 완료');
+  assert.equal(items(paid.getState())['납부 금액·방법'], '상담 확인 필요');
+
   const arrears = begin(39);
   choose(arrears, '미납요금 조회·납부');
   submitInput(arrears, { '계약 또는 제품명': 'SK-261125-040' });
@@ -195,8 +203,10 @@ test('DS42 C04/C06/C07 retains renewal information and the selected contract in 
 test('DS44 C07/C08 requests a visit only after the selected valve, date and phone have been reviewed', () => {
   const chat = begin(44);
   choose(chat, '재설치 방문');
-  submitInput(chat, { '제품명 또는 모델명': '직수 정수기', '설치 장소': '주방 싱크대' });
-  sequence(chat, '계속하기', '재설치 방문 접수');
+  const installation = submitInput(chat, { '제품명 또는 모델명': '직수 정수기', '설치 장소': '주방 싱크대' });
+  assert.equal(items(installation)['설치 장소'], '주방 싱크대');
+  assert.ok(installation.actions.every(({ label }) => label !== '계속하기'));
+  choose(chat, '재설치 방문 접수');
   const valve = submitInput(chat, { 이름: ownerName, 주소: address, '휴대폰 번호': ownerPhone });
   assert.equal(valve.screen.id, 'valveChoice');
   assert.equal(valve.fields.length, 0);
@@ -207,8 +217,11 @@ test('DS44 C07/C08 requests a visit only after the selected valve, date and phon
   const review = submitInput(chat, { '희망 날짜': '2026-12-29', '방문 연락처': '' });
   assert.equal(items(review)['방문 연락처'], '010-••••-1234');
   assert.equal(items(review)['조리수 밸브'], '함께 설치');
+  assert.equal(items(review)['설치 장소'], '주방 싱크대');
   assert.equal(items(review)['접수번호'], undefined);
-  assert.equal(choose(chat, '재설치 방문 요청').screen.id, 'valveBooked');
+  const booked = choose(chat, '재설치 방문 요청');
+  assert.equal(booked.screen.id, 'valveBooked');
+  assert.equal(items(booked)['설치 장소'], '주방 싱크대');
   assert.equal(items(choose(chat, '사전 연락 요청'))['대상 접수'], 'ES-261125-044');
 });
 

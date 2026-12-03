@@ -321,7 +321,6 @@ test("44 checks a move-related site visit from the next business day and carries
   const chat = begin(44, "2026-11-26T09:00:00+09:00");
   go(chat, "재설치 방문");
   go(chat, "설치 환경 확인", { "제품명 또는 모델명": "식기세척기" });
-  go(chat, "계속하기");
   go(chat, "이사 후 설치 환경 확인");
   go(chat, "설치 고객 확인", { 주소: "서울 영등포구 문래동 101호" });
   const form = go(chat, "이사 예정일 확인", { "이사 예정일": "2026-11-27" });
@@ -347,7 +346,6 @@ test("44 carries the checked model into 09 without skipping phone verification",
     const chat = begin(44, "2026-11-26T09:00:00+09:00");
     go(chat, "재설치 방문");
     go(chat, "설치 환경 확인", { "제품명 또는 모델명": "DWA-2000 식기세척기" });
-    go(chat, "계속하기");
     const entry = go(chat, "보유 제품으로 재설치 접수");
     assert.equal(entry.scenario.no, 9);
     assert.equal(entry.screen.id, "$nativeSmsConsent");
@@ -372,7 +370,6 @@ test("44 separates uncertain standalone cost, contact reuse and masked notice", 
   const chat = begin(44, "2026-11-26T09:00:00+09:00");
   go(chat, "재설치 방문");
   go(chat, "설치 환경 확인", { "제품명 또는 모델명": "직수 정수기" });
-  go(chat, "계속하기");
   go(chat, "재설치 방문 접수");
   assert.equal(go(chat, "설치 고객 확인", { "휴대폰 번호": "010-0000-0009" }).screen.id, "installationMultipleCustomers");
   const valve = go(chat, "설치 환경 확인으로 계속");
@@ -408,7 +405,6 @@ test("44 resolves a shared verified number by registered address and carries the
   const chat = begin(44, "2026-11-26T09:00:00+09:00");
   go(chat, "재설치 방문");
   go(chat, "설치 환경 확인", { "제품명 또는 모델명": "식기세척기" });
-  go(chat, "계속하기");
   go(chat, "재설치 방문 접수");
   go(chat, "설치 고객 확인", { "휴대폰 번호": "010-0000-0009" });
   go(chat, "등록 고객 확인");
@@ -437,7 +433,6 @@ test("44 allows correcting a rejected applicant only through a fresh SMS verific
   const chat = begin(44, "2026-11-26T09:00:00+09:00");
   go(chat, "재설치 방문");
   go(chat, "설치 환경 확인", { "제품명 또는 모델명": "식기세척기" });
-  go(chat, "계속하기");
   go(chat, "재설치 방문 접수");
   go(chat, "설치 고객 확인", { "휴대폰 번호": "010-0000-0009" });
   go(chat, "등록 고객 확인");
@@ -475,8 +470,10 @@ test("45 regular contracts can issue an unpaid virtual account without a receipt
   go(chat, "선납 금액·할인 확인");
   go(chat, "대상 계약 확인", { "계약 또는 제품명": "직수 정수기" });
   approve(chat);
-  go(chat, "1년 금액 확인");
-  go(chat, "계속하기");
+  const quote = go(chat, "1년 금액 확인");
+  assert.equal(value(quote, "할인율"), "4%");
+  assert.equal(value(quote, "적용 회차 범위"), "12~23회차");
+  assert.ok(quote.actions.every(({ label }) => label !== "계속하기"));
   go(chat, "선납 시작 회차 변경");
   assert.equal(value(go(chat, "13회차부터 적용"), "적용 회차 범위"), "13~24회차");
   go(chat, "선납 진행");
@@ -512,7 +509,7 @@ test("45 shows the same payment and quote choices immediately after either invoi
     go(chat, "선납 금액·할인 확인");
     go(chat, "대상 계약 확인", { "계약 또는 제품명": "직수 정수기" });
     approve(chat);
-    for (const label of ["1년 금액 확인", "계속하기", "선납 진행"]) go(chat, label);
+    for (const label of ["1년 금액 확인", "선납 진행"]) go(chat, label);
     const methods = go(chat, preference);
     assert.equal(methods.screen.id, "prepaidPaymentMethods");
     assert.equal(value(methods, "세금계산서"), status);
@@ -527,7 +524,7 @@ test("45 retains the settled tender, selected term, and known payment date on it
     const chat = begin(45, "2026-11-26T09:00:00+09:00");
     for (const label of ["선납 금액·할인 확인", "대상 계약 확인"]) go(chat, label);
     approve(chat);
-    for (const label of ["2년 금액 확인", "계속하기", "선납 진행", "발행하지 않기"]) go(chat, label);
+    for (const label of ["2년 금액 확인", "선납 진행", "발행하지 않기"]) go(chat, label);
     go(chat, method);
     let settled;
     if (method === "카드") {
@@ -568,7 +565,7 @@ test("45 separates a declined card PASS or electronic signature from payment suc
     const chat = begin(45, "2026-11-26T09:00:00+09:00");
     for (const label of ["선납 금액·할인 확인", "대상 계약 확인"]) go(chat, label);
     approve(chat);
-    for (const label of ["1년 금액 확인", "계속하기", "선납 진행", "발행하지 않기"]) go(chat, label);
+    for (const label of ["1년 금액 확인", "선납 진행", "발행하지 않기"]) go(chat, label);
     go(chat, account ? "실시간 계좌이체" : "카드");
     go(chat, account ? "다른 계좌로 이체" : "다른 카드로 납부");
     if (account) go(chat, "계좌 확인", { 은행: "신한은행", 계좌번호: "000000000018" });

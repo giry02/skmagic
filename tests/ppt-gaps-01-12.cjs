@@ -253,3 +253,44 @@ test('fault and direct AS use provider, model and applicable in-chat help', () =
   assert.equal(products.selection.title, '나의 보유제품');
   assert.ok(products.actions.some(({ card }) => card?.detail === 'BID-1000'));
 });
+
+test('ownership-transfer confirmation, lookup and cancellation retain the selected application', () => {
+  const chat = start(10);
+  choose(chat, '명의변경 신청');
+  pass(chat);
+  choose(chat, '공기청정기 선택');
+  choose(chat, '당월 요금 납부');
+  for (const label of ['미납요금과 당월 요금 납부', '등록 결제수단', 'KB국민은행 선택', 'PASS 전자서명', '전자서명 확인']) choose(chat, label);
+  choose(chat, '명의변경 계속');
+  choose(chat, '명의변경 신청');
+  choose(chat, '개인');
+  choose(chat, '확인', { 이름: '박누리', '휴대폰 번호': '010-0000-7788', '양수인 생년월일': '1990-01-01' });
+  const received = choose(chat, '동의하고 신청하기');
+  assert.equal(item(received, '접수번호'), 'NC-261125-003');
+  assert.equal(item(received, '대상 계약'), '공기청정기 · ACL-1000');
+
+  chat.start(10);
+  const multiple = choose(chat, '신청 취소');
+  assert.equal(multiple.screen.id, 'transferCancelMultiple');
+  assert.ok(multiple.actions.some(({ label }) => label === '상담사 연결'));
+  assert.ok(!multiple.actions.some(({ label }) => label === '취소 요청'));
+  chat.start(10);
+  let result = choose(chat, '신청 상태 조회');
+  assert.match(item(result, '공기청정기 명의변경 신청'), /NC-261125-003.*ACL-1000.*신청 접수/);
+  choose(chat, '접수번호로 조회');
+  result = choose(chat, '접수 확인', { '명의변경 접수번호': 'NC-261125-003' });
+  assert.equal(item(result, '대상 계약'), '공기청정기 · ACL-1000');
+  choose(chat, '취소 가능 여부 확인');
+  const cancelled = choose(chat, '취소 요청');
+  assert.equal(item(cancelled, '접수번호'), 'NC-261125-003');
+  assert.equal(item(cancelled, '대상 계약'), '공기청정기 · ACL-1000');
+
+  chat.start(10);
+  const status = choose(chat, '신청 상태 조회');
+  assert.match(item(status, '직수 정수기 명의변경 신청'), /NC-261125-001.*WPU-1000.*신청 접수/);
+  assert.match(item(status, '공기청정기 명의변경 신청'), /NC-261125-003.*ACL-1000.*취소 완료/);
+  chat.start(10);
+  const pending = choose(chat, '신청 취소');
+  assert.ok(pending.actions.some(({ label }) => label === '직수 정수기 명의변경 신청 선택'));
+  assert.ok(!pending.actions.some(({ label }) => label === '공기청정기 명의변경 신청 선택'));
+});
