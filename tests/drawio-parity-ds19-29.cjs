@@ -133,7 +133,11 @@ test('DS23 C04 checks the issued date range and C05 carries only masked delivery
 test('DS26 validates canonical contracts and checks all selected methods before evidence', () => {
   const chat = open(26);
   verified(chat);
-  choose(chat, '계약 선택하기');
+  const selection = choose(chat, '계약 선택하기');
+  const first = selection.fields.find(({ label }) => label === '첫 번째 계약');
+  const second = selection.fields.find(({ label }) => label === '두 번째 계약');
+  assert.match(chat.validateFieldValue(second.id, 'WPU-1000', undefined, { [first.id]: water }), /첫 번째 계약과 다른 계약/);
+  assert.equal(chat.validateFieldValue(second.id, 'ACL-1000', undefined, { [first.id]: water }), '');
   const repeated = input(chat, { '첫 번째 계약': water, '두 번째 계약': 'WPU-1000', '대표 계약': water });
   assert.ok(repeated.fields.find(({ label }) => label === '두 번째 계약').error);
   const incompatible = input(chat, { '첫 번째 계약': water, '두 번째 계약': 'ACL-1000', '대표 계약': 'WPU-1000' });
@@ -142,7 +146,9 @@ test('DS26 validates canonical contracts and checks all selected methods before 
   assert.equal(choose(chat, '동일한 납부정보로 진행').screen.id, 's5');
 
   chat.start(26);
-  choose(chat, '3건 이상 통합하기');
+  const groupSelection = choose(chat, '3건 이상 통합하기');
+  const group = groupSelection.fields.find(({ label }) => label === '통합할 계약');
+  assert.match(chat.validateFieldValue(group.id, '직수 정수기, WPU-1000, ACL-1000'), /서로 다른 계약/);
   const options = { '통합할 계약': 'WPU-1000, SK-261125-027, ACL-1000', '대표 계약': water };
   assert.equal(input(chat, options).screen.id, 's4');
 
@@ -168,6 +174,21 @@ test('DS27 opens partial allocation input directly and keeps one explicit split 
   assert.equal(selection.inputSubmitActionId, null);
   assert.deepEqual(labels(selection), ['분리 요청']);
   assert.equal(row(choose(chat, '분리 요청', { '분리할 계약': '비데' }), '분리한 계약'), '비데');
+});
+
+test('DS28 offers the three source name-change evidence channels and preserves the chosen route in 상담', () => {
+  for (const channel of ['이메일', '카카오톡', '팩스']) {
+    const chat = open(28);
+    verified(chat);
+    const evidence = choose(chat, '계약자 개명');
+    assert.match(evidence.messages.at(-1).text, /신분증.*최근 3개월.*주민등록초본/);
+    assert.deepEqual(labels(evidence), ['이메일', '카카오톡', '팩스', '뒤로']);
+    const review = choose(chat, channel);
+    assert.equal(row(review, '제출 방법'), channel);
+    assert.equal(review.fields.length, 0);
+    assert.equal(row(choose(chat, '상담사 연결'), '제출 방법'), channel);
+    assert.equal(row(choose(chat, '채팅 상담 연결 요청'), '제출 방법'), channel);
+  }
 });
 
 function filterLookup(chat, contractName = water, address = recordedAddress) {

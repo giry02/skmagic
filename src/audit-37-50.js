@@ -7,6 +7,7 @@
   const result = (message, items = [], actions = []) => ({ kind: "result", message, items, actions, demo: true });
   const handoff = (message, actions = [["상담 요청", "$handoff"]]) => ({ kind: "handoff", message, actions, demo: true });
   const detail = (title, detail) => ({ title, detail });
+  const closeConsultation = { actions: [["다른 문의", "$menu"], ["상담 종료", "$finish"]] };
   const byPass = (target, failure) => ({
     ...choice("계약 정보를 볼 수 있도록 PASS 본인인증을 진행해 주세요.", [["PASS 본인인증", target]]),
     auth: { failure }
@@ -268,16 +269,19 @@
     40: {
       screens: {
         s2: { fields: contract, actions: [["계약 확인", "withdrawalLookup"]], lookupOnSubmit: true },
+        s3: closeConsultation,
         withdrawalLookup: resolved("s3", [knownProduct("authWithdrawal"), {
           target: "authWithdrawal", fields: ["계약 또는 제품명"], match: "^SK-261125-(?:042|05[1-4])$"
         }]),
         authWithdrawal: byPass("withdrawalCases", "s3"),
         withdrawalCases: resolved("s5", [contractCase("s4", "042"), contractCase("cardWithdrawal", "051"), contractCase("accountWithdrawal", "052"),
-          contractCase("paymentPendingWithdrawal", "053"), contractCase("withdrawalAlreadyClosed", "054")]),
+          contractCase("paymentPendingWithdrawal", "053"), contractCase("cancelledWithdrawal", "054")]),
         s5: { actions: [["해약철회 진행", "withdrawalReason"], ["해약 신청 유지", "$finish"]] },
         paymentPendingWithdrawal: { ...choice("해약 정산금을 아직 납부하지 않은 상태예요. 해약철회 요청 내용을 입력하시겠어요?", [["해약철회 진행", "withdrawalReason"], ["해약 신청 유지", "$finish"]]),
           items: [detail("해약 상태", "입금대기")] },
-        withdrawalAlreadyClosed: result("이 계약은 해약 요청이 이미 취소된 상태예요.", [detail("해약 상태", "해약요청 취소")], [["여기서 마치기", "$finish"]]),
+        cancelledWithdrawal: { ...choice("이 계약에는 ‘해약요청 취소’ 상태가 확인돼요. 해약 신청 철회 확인을 요청하시겠어요?", [
+          ["해약철회 진행", "withdrawalReason"], ["해약 신청 유지", "$finish"]
+        ]), items: [detail("해약 상태", "해약요청 취소")] },
         withdrawalReason: input("해약 신청을 철회하는 이유를 입력해 주세요.", withdrawal, "철회 요청", "s8"),
         cardWithdrawal: choice("해약금을 카드로 납부했어요. 해약 신청을 철회하고 기존 카드 결제도 취소할까요?", [
           ["해약철회 진행", "withdrawalCardReason"], ["해약 신청 유지", "$finish"]
@@ -345,16 +349,19 @@
           links: [{ label: "경동나비엔 서비스 안내", href: "https://next.kdnavien.co.kr/ko/service" }]
         },
         s4: {
+          ...closeConsultation,
           message: "경동나비엔 고객센터 연락처의 문자 발송 요청 내용을 확인했어요. 실제 발송은 운영 환경에서 진행돼요.",
           items: [detail("서비스 담당 업체", "경동나비엔"), detail("안내 연락처", "1588-1144"),
             detail("받는 방법", "SMS"), detail("받는 번호", "[마스킹된 수신처]"), detail("처리 상태", "발송 요청 내용 확인")]
         },
         s5: {
+          ...closeConsultation,
           message: "필립스 커피머신과 에스프레소 머신의 AS는 필립스 고객센터에 문의해 주세요.",
           items: [detail("서비스 담당 업체", "필립스"), detail("고객센터", "1661-0083")],
           links: [{ label: "필립스 제품 지원", href: "https://www.home.id/ko-KR/support" }]
         },
         s6: {
+          ...closeConsultation,
           message: "삼성전자 제품의 AS는 삼성전자서비스에 문의해 주세요.",
           items: [detail("서비스 담당 업체", "삼성전자서비스"), detail("고객센터", "1588-3366")],
           links: [{ label: "삼성전자서비스 이용 안내", href: "https://www.samsungsvc.co.kr/utils/guide/11040" }]
@@ -375,6 +382,7 @@
       membershipExpiryMonth,
       screens: {
         s1: { actions: [["연장 여부 확인", "membershipLookup"], ["자동연장 거부", "extensionLookup"], ["멤버십 해약 문의", "terminationLookup"], ["교체 구독 상담", "replacementLookup"]] },
+        s2: closeConsultation,
         membershipLookup: lookup("확인할 멤버십 계약을 입력해 주세요.", contract, "연장 상태 확인", "renewalAuth"),
         extensionLookup: lookup("자동연장을 거부할 멤버십 계약을 입력해 주세요.", contract, "대상 계약 확인", "optOutAuth"),
         terminationLookup: lookup("해약을 문의할 멤버십 계약을 입력해 주세요.", contract, "대상 계약 확인", "terminationAuth"),
@@ -421,13 +429,13 @@
           items: [membershipExpiry, detail("거부 접수기간", "종료")]
         },
         s5: {
-          message: "멤버십의 자동연장 거부를 등록했어요. 이 계약은 안내한 만료 시점까지 유지돼요.",
+          message: "이 대화에서 멤버십 자동연장 거부 요청을 확인했어요. 실제 등록은 운영 환경에서 진행되며, 등록되면 안내한 만료 시점까지 계약을 이용할 수 있어요.",
           items: [membershipExpiry, detail("자동연장", "제외")],
           actions: [["멤버십 상태 확인", "optOutStatus"], ["상담 종료", "$finish"]], demo: true
         },
-        optOutStatus: result("자동연장 거부 요청이 등록된 계약이에요.", [
+        optOutStatus: result("이 대화에서 자동연장 거부 요청을 확인한 계약이에요. 실제 등록 상태는 운영 환경에서 확인해요.", [
           membershipExpiry, detail("자동연장", "제외")
-        ]),
+        ], closeConsultation.actions),
         membershipTerminationArrears: result("갱신 시점의 미납 확인이 필요한 계약이에요. 납입할 금액이 있으면 처리 전에 납부 여부를 확인해요.", [
           detail("확인된 계약 상태", "미납 확인 필요")
         ], [["해약 희망일·사유 입력", "s6"], ["미납요금 확인", "@5"], ["여기서 마치기", "$finish"]]),
@@ -647,6 +655,7 @@
         s1: { actions: [
           ["선납 금액·할인 확인", "prepaidLookup"], ["선납 견적서·영수증", "prepaidFilesLookup"], ["선납 취소 문의", "s8"]
         ] },
+        s2: closeConsultation,
         prepaidLookup: lookup("선납 조건을 확인할 계약을 입력해 주세요.", contract, "대상 계약 확인", "prepaidCases"),
         prepaidCases: byPass("prepaidEligibility", "s2"),
         prepaidEligibility: resolved("s2", [contractCase("specialPrepaid", "045"), knownProduct("prepaidTerms")]),
@@ -876,6 +885,7 @@
           ["환불 일정·계좌 확인", "refundHistoryLookup"], ["제휴카드로 다시 결제", "retryPaymentLookup"],
           ["교체·전환·명의변경", "refundReasonLookup"], ["가상계좌 오입금", "wrongDepositLookup"]
         ] },
+        s2: closeConsultation,
         refundHistoryLookup: lookup("환불 이력을 볼 계약을 입력해 주세요.", contract, "계약 확인", "refundHistoryAuth"),
         retryPaymentLookup: lookup("다시 결제할 계약을 입력해 주세요.", contract, "계약 확인", "retryPaymentAuth"),
         refundReasonLookup: lookup("환불 사유와 납부를 확인할 계약을 입력해 주세요.", contract, "계약 확인", "refundReasonAuth"),
@@ -934,9 +944,9 @@
         ], [["2026년 11월 출금 건 선택", "s6"], ["다른 출금 내역 확인 요청", "$handoff"]]),
         replacementRefundReview: handoff("교체 구독으로 해약을 신청한 날이 결제일 뒤예요. 이 출금 건의 환불 가능 여부는 상담사에게 문의해 주세요."),
         switchRefund: resolved("switchRefundReview", filterRefundRules),
-        switchCancellation: result("전체 필터를 교체하고 부품을 사용한 기록이 있어요. 해약 상담에서 다음 절차를 확인해 주세요.", [
-          detail("방문 목적", "전체 필터 교체"), detail("처리 내역", "부품 사용 확인")
-        ], [["해약 상담으로 이동", "@7"], ["다른 문의", "$menu"]]),
+        switchCancellation: result("전체 필터를 교체하고 부품을 사용한 기록이 있어요. 해약 담당 상담사가 다음 절차를 확인해 드려요.", [
+          detail("방문 목적", "전체 필터 교체"), detail("처리 내역", "부품 사용 확인"), detail("요청 대상", "해약 담당 상담사")
+        ], [["해약 상담 요청", "$handoff"], ["다른 문의", "$menu"]]),
         switchRefundVerified: result("전체 필터 교체와 부품 사용 기록이 없고 필터 교체비 납부 내역을 확인했어요. 환불을 문의할 납부 건을 선택해 주세요.", [
           detail("방문 목적", "필터 점검"), detail("처리 내역", "전체 필터 교체·부품 사용 기록 없음"),
           detail("필터 교체비 납부", "2026년 11월 · 29,900원")
@@ -961,9 +971,9 @@
         },
         switchRefundAccountReview: {
           ...handoff("필터 교체비 환불 요청 정보를 확인했어요. 상담사가 계좌 명의를 확인한 뒤 환불과 해약 절차를 안내해 드려요.", [
-            ["환불 상담 요청", "$handoff"], ["해약 상담으로 이동", "@7"], ["다른 문의", "$menu"]
+            ["환불과 해약 상담 요청", "$handoff"], ["다른 문의", "$menu"]
           ]),
-          items: [detail("처리 상태", "계약자 명의 확인 필요")]
+          items: [detail("처리 상태", "계약자 명의 확인 필요"), detail("요청 대상", "필터 교체비 환불 확인 후 해약 담당 상담사")]
         },
         s7: lookup("입금한 가상계좌번호와 입금자 이름, 입금일, 입금 금액을 입력해 주세요.", [
           { ...account, label: "입금한 가상계좌번호" }, { label: "입금자 이름", type: "text", sample: "김매직" },
@@ -986,6 +996,7 @@
           ["새로 발행 신청", "receiptLookup"], ["전월분 소급 발행", "retroactiveLookup"], ["발행번호 안내", "receiptNumberLookup"],
           ["정기 발송 문의", "regularCashReceiptGuide"]
         ] },
+        s2: closeConsultation,
         regularCashReceiptGuide: result("현금영수증은 정기 발송하지 않아요. 국세청 홈택스에서 확인하거나 이미 승인된 영수증을 한 번 받아보실 수 있어요.", [], [
           ["영수증 받기", "receiptLookup"], ["여기서 마치기", "$finish"]
         ]),
@@ -1118,10 +1129,10 @@
             ["발행 변경 요청", "receiptEnabled"], ["현재 상태 유지", "$finish"]
           ]), items: [detail("현재 발행 상태", "미발행"), detail("변경 후 발행 상태", "발행"), detail("적용 시점", "신청월부터")]
         },
-        receiptEnabled: result("앞으로 현금영수증을 발행하도록 변경했어요. 새 설정은 신청월부터 적용돼요.", [
+        receiptEnabled: result("이 대화에서 현금영수증 발행 변경 요청을 확인했어요. 실제 변경은 운영 환경에서 진행되며, 반영되면 신청월부터 발행돼요.", [
           detail("발행 상태", "발행"), detail("적용 시점", "신청월부터")
         ], [["전월분 소급 발행 확인", "retroactiveEligibility"], ["다른 문의", "$menu"]]),
-        receiptSettingActive: result("이 계약은 현재 현금영수증을 발행하도록 설정되어 있어요. 이전 결제분의 승인 내역은 따로 확인해 주세요.", [
+        receiptSettingActive: result("이 대화에서 현금영수증 발행 변경을 요청한 계약이에요. 실제 설정과 이전 결제분의 승인 내역은 따로 확인해 주세요.", [
           detail("현재 발행 상태", "발행"), detail("적용 시점", "신청월부터")
         ], [["전월분 소급 발행 확인", "retroactiveEligibility"], ["다른 문의", "$menu"]])
       }

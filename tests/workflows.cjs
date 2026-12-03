@@ -1228,7 +1228,13 @@ test("contract withdrawal distinguishes closed, unpaid, card and account routes"
   };
   assert.equal(enter("042").state.screen.id, "s4");
   assert.equal(enter("053").state.screen.id, "paymentPendingWithdrawal");
-  assert.equal(enter("054").state.screen.id, "withdrawalAlreadyClosed");
+  const cancelled = enter("054");
+  assert.equal(cancelled.state.screen.id, "cancelledWithdrawal");
+  const cancelledReason = chooseAvailable(cancelled.chat, "해약철회 진행");
+  assert.equal(cancelledReason.messages.at(-1).items.find(({ title }) => title === "해약 상태")?.detail, "해약요청 취소");
+  const cancelledRequest = chooseAvailable(cancelled.chat, "철회 요청", { "해약취소 사유": "계속 이용", "취소 상세내용": "기존 조건 유지" });
+  assert.equal(cancelledRequest.screen.id, "s8");
+  assert.equal(cancelledRequest.messages.at(-1).items.find(({ title }) => title === "처리 상태")?.detail, "담당자 확인 필요");
   const card = enter("051").chat;
   const reason = chooseAvailable(card, "해약철회 진행");
   assert.deepEqual(Array.from(reason.fields, ({ label }) => label), ["해약취소 사유", "취소 상세내용"]);

@@ -487,7 +487,7 @@
           ['계약자 / 사용자 주소변경', 'customerAddressUser'], ['사용자 정보 변경', 'customerUser'],
           ['계약자 전화번호 변경', 'customerLandline'], ['세금계산서 수신 이메일 변경', 's4'], ['상호변경', 'tradeNameBusinessRoute']] },
         s2: customerForm('변경할 계약자 휴대폰 번호를 입력해 주세요. 새 번호의 명의와 통신사는 PASS 인증 단계에서 확인해요.', ['phone'], 's7', 'PASS 본인인증'),
-        s3: { actions: [['다시 확인하기', '$retrySmsApplicant'], ['상담사 연결', '$handoff']], retryApplicant: 'customerIdentity' },
+        s3: { actions: [['다시 확인하기', '$retrySmsApplicant'], ['상담사 연결', '$handoff'], ...close], retryApplicant: 'customerIdentity' },
         s4: customerForm('새 세금계산서 수신 이메일 주소를 입력해 주세요.', ['email'], 'emailSaved', '수신 이메일 변경'),
         s7: { message: '계약자 연락처 변경 내용을 확인했어요.', items: [], addActions: [['다른 항목 변경', 's1']] },
         s8: { kind: 'result', message: '기존 발행분은 등록 이메일을 바꾼 뒤에도 별도로 확인해야 해요. 대상 월과 새 수신처를 확인한 뒤 상담을 요청해 주세요.',
@@ -515,7 +515,9 @@
           field('유선 전화번호', '예: 02-0000-1234', '02-0000-1234', 'tel')
         ], 'landlineSaved', '전화번호 변경'),
         landlineSaved: result('계약자 일반 전화번호 변경 내용을 확인했어요.', [['다른 항목 변경', 's1'], ['여기서 마치기', '$finish']]),
-        renameEvidence: handoff('계약자 개명은 신분증 사본 또는 최근 3개월 내 발급된 개명 전후가 기재된 주민등록초본과 본인 확인이 필요해요. 상담사가 제출 경로를 안내할 수 있어요.'),
+        renameEvidence: choice('계약자 개명은 신분증 사본 또는 최근 3개월 내 발급된 개명 전후가 기재된 주민등록초본과 본인 확인이 필요해요. 증빙을 제출할 방법을 선택해 주세요.', [
+          ['이메일', '$reviewRenameEvidence'], ['카카오톡', '$reviewRenameEvidence'], ['팩스', '$reviewRenameEvidence'], ['뒤로', 's1']
+        ]),
         representativeBusinessRoute: resolved('representativeBusinessCheck', [customerBusinessMatch('representativeEvidence')]),
         representativeBusinessCheck: lookup('대표자 변경이 가능한 개인사업자 계약인지 확인할게요. 사업자등록번호를 입력해 주세요.', [
           field('사업자등록번호', '숫자 10자리', undefined, 'password')
@@ -545,6 +547,7 @@
       }
     },
     29: {
+      productUserContracts: ['water', 'sk261125029'],
       screens: {
         s1: { actions: [['제 필터 배송', 'filterIdentity'], ['다른 분의 택배를 받았어요', 's6']] },
         s2: { addActions: [['배송 정보 다시 확인', 'filterIssue']] },
@@ -571,7 +574,7 @@
         filterAuthorityUnavailable: exception('필터 배송 내역은 계약자 또는 제품 사용자에게 안내할 수 있어요.', [
           ['타인 택배 오배송 문의', 's6'], ['여기서 마치기', '$finish']
         ]),
-        filterOwner: resolved('s8', [knownCustomer('filterLookup')]),
+        filterOwner: resolved('s8', [knownCustomer('filterLookup'), matchIdentity('filterLookup', registeredProductUser)]),
         filterLookup: lookup('필터 배송을 확인할 계약번호나 제품명과 제품 사용 주소를 입력해 주세요.', [contractField, 'address'], '$lookupFilterContract', '배송 조회'),
         filterLookupStatus: resolved('filterContractNotFound', [matchIdentity('filterIssue', { [contractField.label]: filterContracts, '주소': addressMatch })]),
         filterContractNotFound: exception('입력하신 계약이나 제품 사용 주소로 필터 배송을 확인할 수 없어요. 계약과 주소를 확인해 주세요.', [
@@ -799,12 +802,12 @@
           ['보유 제품으로 확인', 'replacementIdentity'], ['상담 요청 안내', '$handoff'], ...deferred
         ]),
         replacementIdentity: auth('보유 제품으로 확인하려면 제품을 사용하시는 분의 휴대폰을 확인해 주세요.', 'replacementOwner', 'replacementUnverified'),
-        replacementOwner: resolved('replacementUnverified', [knownCustomer('replacementContract')]),
+        replacementOwner: resolved('replacementUnverified', [knownCustomer('replacementContract'), matchIdentity('replacementContract', registeredProductUser)]),
         replacementContract: lookup('교체할 계약이나 제품과 현재 사용 주소를 알려 주세요.', [contractField, 'address'], 'replacementLookup', '보유 제품 확인'),
         replacementLookup: resolved('replacementContractNotFound', [
           matchIdentity('replacementKnownProduct', { [contractField.label]: '^' + waterDocumentContract + '$', 주소: addressMatch }),
-          matchIdentity('replacementNearExpiry', { [contractField.label]: '^SK-261125-131$', 주소: addressMatch }),
-          matchIdentity('replacementPenaltyReview', { [contractField.label]: '^SK-261125-231$', 주소: addressMatch })
+          matchIdentity('replacementNearExpiry', { '휴대폰 번호': ownerPhoneMatch, [contractField.label]: '^SK-261125-131$', 주소: addressMatch }),
+          matchIdentity('replacementPenaltyReview', { '휴대폰 번호': ownerPhoneMatch, [contractField.label]: '^SK-261125-231$', 주소: addressMatch })
         ]),
         replacementKnownProduct: result('등록된 제품을 확인했어요. 교체 가능 모델, 남은 계약 기간과 조건은 관할 지국에서 확인할 수 있어요.', [
           ['교체 조건 상담', '$handoff'], ['기존 계약·위약금 확인', '@7'], ...deferred
@@ -997,7 +1000,7 @@
           { target: '$serviceValveOnlyCost', fields: ['제품명 또는 모델명'], match: '^조리수\\s*밸브(?:\\s*단독)?$' }
         ]),
         serviceOwnedIdentity: auth('등록 제품에 적용되는 비용을 확인하려면 먼저 계약자나 제품 사용자의 휴대폰을 확인해 주세요.', 'serviceOwnedUser', 'serviceOwnedUnverified'),
-        serviceOwnedUser: resolved('serviceOwnedUnverified', [knownCustomer('serviceOwnedLookup'),
+        serviceOwnedUser: resolved('serviceOwnedUnverified', [knownCustomer('serviceOwnedLookup'), matchIdentity('serviceOwnedLookup', registeredProductUser),
           matchIdentity('serviceOwnedMultiple', { 이름: userMatch, '휴대폰 번호': '^010-?0000-?0002$' })]),
         serviceOwnedMultiple: { ...lookup('같은 연락처에 등록된 고객이 여러 분이에요. 제품을 사용하시는 분의 성함과 주소를 다시 알려 주세요.', [
           'name', 'address', 'product'

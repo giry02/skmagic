@@ -73,6 +73,20 @@ test("DS31-C03/C04 separates a confirmed near-expiry replacement and the 130-int
   }
 });
 
+test("DS31 lets the registered product user inquire about their device without opening an owner-only case", () => {
+  const chat = begin(31);
+  choose(chat, "기존 제품 교체");
+  choose(chat, "교체 제품 확인");
+  choose(chat, "보유 제품으로 확인");
+  assert.equal(sms(chat, { 이름: "박가람", "휴대폰 번호": "010-0000-1802" }).screen.id, "replacementContract");
+  const unauthorized = choose(chat, "보유 제품 확인", { "계약 또는 제품명": "SK-261125-231" });
+  assert.equal(unauthorized.screen.id, "replacementContractNotFound");
+  choose(chat, "보유 제품 다시 확인");
+  const registered = choose(chat, "보유 제품 확인", { "계약 또는 제품명": "WPU-1000" });
+  assert.equal(registered.screen.id, "replacementKnownProduct");
+  assert.equal(items(registered)["등록 제품"], "직수 정수기 · WPU-1000");
+});
+
 test("DS32-C01/C02 verifies the registered serial before showing cost or the correct visiting coordinator path", () => {
   for (const [serial, id] of [["2022", "s3"], ["2023", "s5"], ["2024", "membershipNearExpiry"]]) {
     const chat = begin(32);

@@ -1293,7 +1293,7 @@
     const field = pendingField();
     if (!field) return;
     const value = inputValue(field, String(text ?? "").trim());
-    const error = engine.validateFieldValue(field.id, value);
+    const error = engine.validateFieldValue(field.id, value, undefined, inputProgress.values);
     if (error) {
       promptForField(error);
       update({ focus: true });

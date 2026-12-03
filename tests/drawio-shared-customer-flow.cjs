@@ -40,6 +40,37 @@ test('CM-END routes later work to the two after-hours options and retains the ca
   assert.equal(chat.choose('서비스 접수').scenario.no, 12);
 });
 
+test('DS34-C03 keeps the selected visit and masked request through chat or callback confirmation', () => {
+  for (const afterHours of [false, true]) {
+    const { chat, clock } = load('2026-12-03T00:00:00Z');
+    chat.start(34);
+    chat.choose('휴대폰 확인');
+    chat.choose('동의하고 계속');
+    const otp = chat.choose('인증번호 받기', { 이름: '김매직', '휴대폰 번호': '010-0000-1234' });
+    chat.choose('확인', { 인증번호: otp.verification.code });
+    chat.choose('방문 주소 확인', { 주소: '서울 영등포구 문래동' });
+    chat.choose('직수 정수기 접수 선택');
+    chat.choose('계속하기');
+    chat.choose('사전 연락 요청');
+    chat.choose('요청 내용 확인', { '요청 사항': '오전 9시에 연락해 주세요.' });
+    chat.choose('상담 요청 안내');
+    if (afterHours) {
+      clock.now = '2026-12-03T09:00:00Z';
+      assert.ok(chat.choose('채팅 상담 연결 요청').actions.some(({ label }) => label === '상담사 전화 예약'));
+      chat.choose('상담사 전화 예약');
+      chat.choose('전화 예약 요청', { '휴대폰 번호': '010-0000-6789' });
+    } else {
+      chat.choose('채팅 상담 연결 요청');
+    }
+    const final = Object.fromEntries(chat.getState().messages.at(-1).items.map(({ title, detail }) => [title, detail]));
+    assert.equal(final['접수번호'], 'AS-261125-001');
+    assert.equal(final['요청 사항'], '오전 9시에 연락해 주세요.');
+    assert.equal(final['방문 연락처'], '010-••••-1234');
+    if (afterHours) assert.equal(final['전화 예약 연락처'], '010-••••-6789');
+    assert.equal(chat.choose('상담 종료').screen.kind, 'closed');
+  }
+});
+
 test('CM-AUTH requires a separate confirmation for the later-phase verification code', () => {
   const { chat } = load('2026-12-02T04:00:00Z');
   chat.start(19);

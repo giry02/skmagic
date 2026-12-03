@@ -86,6 +86,22 @@ test('DS28 C08/C13 require a matching business record and reuse verified registr
   assert.doesNotMatch(JSON.stringify(representative.messages), /000-00-00000/);
 });
 
+test('DS29 allows a verified product user to find and update only their registered filter delivery', () => {
+  const chat = begin(29);
+  choose(chat, '제 필터 배송');
+  assert.equal(verifyPhone(chat, { name: '박가람', phone: '010-0000-1802' }).screen.id, 'filterLookup');
+  assert.equal(submitInput(chat, { '계약 또는 제품명': 'SK-261125-129', 주소: address }).screen.id, 'filterContractNotFound');
+  choose(chat, '계약·주소 다시 입력');
+  assert.equal(submitInput(chat, { '계약 또는 제품명': 'WPU-1000', 주소: address }).screen.id, 'filterIssue');
+  sequence(chat, '다음 배송 주소만 변경', '제품 사용·필터 배송 주소만 변경');
+  const saved = choose(chat, '주소 변경', { 주소: '서울 강서구 가양동' });
+  assert.equal(items(saved)['다음 배송 주소'], '서울 강서구 가양동');
+  chat.start(29);
+  choose(chat, '제 필터 배송');
+  submitInput(chat, { '계약 또는 제품명': '직수 정수기', 주소: '서울 강서구 가양동' });
+  assert.equal(items(choose(chat, '등록 배송 주소 확인'))['등록 배송 주소'], '서울 강서구 가양동');
+});
+
 test('DS30 C01/C03 allows a verified product user only their registered contract', () => {
   const chat = begin(30);
   sequence(chat, '관계 확인', '제품 사용자');
@@ -97,6 +113,7 @@ test('DS30 C01/C03 allows a verified product user only their registered contract
   const review = submitInput(chat, { '요청 내용': '방문 시간을 확인하고 싶어요' });
   assert.equal(items(review)['대상 계약'], 'SK-••••-5029');
   assert.equal(items(review)['요청 대상'], '안심OK 관할 지국');
+  assert.equal(items(review)['요청 사항'], '방문 시간을 확인하고 싶어요');
 });
 
 test('DS35 C04 explains cost criteria without asking the customer to judge warranty or fault', () => {
@@ -108,7 +125,7 @@ test('DS35 C04 explains cost criteria without asking the customer to judge warra
 
   const registered = begin(35);
   choose(registered, '등록 제품 비용 확인');
-  verifyPhone(registered);
+  verifyPhone(registered, { name: '박가람', phone: '010-0000-1802' });
   submitInput(registered, { '제품명 또는 모델명': '직수 정수기', 주소: address });
   assert.equal(choose(registered, 'AS 점검').screen.id, 'serviceActiveCoverage');
 });
@@ -129,6 +146,7 @@ test('DS34 and DS36 carry the selected visit into staff review without claiming 
   sequence(pickup, '회수일·기사 연락', '계속하기', '회수일 변경', '방문 담당자에게 전달');
   const pickupReview = submitInput(pickup, { '요청 내용': '오후에 연락해 주세요' });
   assert.match(pickupReview.messages.at(-1).text, /실제 전달.*운영 환경/);
+  assert.equal(items(pickupReview)['요청 사항'], '오후에 연락해 주세요');
   assert.equal(items(choose(pickup, '상담 요청 안내'))['대상 계약'], 'SK-••••-5037');
 });
 

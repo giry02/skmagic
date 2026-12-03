@@ -126,6 +126,7 @@ test("38 offers a memo only for verified pending-delivery orders without claimin
   const preview = go(chat, "메모 요청 확인", { "주문에 남길 내용": "연락 가능한 시간을 확인해 주세요." });
   assert.equal(preview.screen.id, "pendingOrderMemoReview");
   assert.equal(value(preview, "배송 상태"), "납품대기");
+  assert.equal(value(preview, "요청 사항"), "연락 가능한 시간을 확인해 주세요.");
   assert.ok(preview.actions.every(({ label }) => !/취소|설치 담당자/.test(label)));
   for (const text of ["비데 · 납품생성", "식기세척기 · 출고"]) {
     const [, state] = openOrder(text);
@@ -168,6 +169,7 @@ test("41 routes the excluded oven away from Kyungdong and masks the contact SMS 
   assert.equal(review.fields.length, 0);
   const confirmation = go(chat, "문자 발송 요청");
   assert.equal(value(confirmation, "받는 번호"), "010-••••-5678");
+  assert.ok(confirmation.actions.some(({ label }) => label === "상담 종료"));
 });
 
 test("42 accepts a confirmed opt-out just before the Seoul expiry month and keeps the registered result available", () => {
@@ -201,7 +203,10 @@ test("42 shows the closed opt-out period at and after the Seoul expiry month", (
     assert.equal(closed.fields.length, 0);
     chat.start(42);
     go(chat, "연장 여부 확인");
-    assert.equal(go(chat, "연장 상태 확인").screen.id, "optOutDeadline");
+    const renewal = go(chat, "연장 상태 확인");
+    assert.equal(renewal.screen.id, "s3");
+    assert.match(renewal.messages.at(-1).text, /최대 7년/);
+    assert.equal(go(chat, "자동연장 거부 검토").screen.id, "optOutDeadline");
   }
 });
 
@@ -669,7 +674,10 @@ test("47 sends completed filter work to cancellation and only refunds a matched 
     assert.equal(result.screen.id, expected);
     if (suffix === "053") {
       assert.equal(value(result, "처리 내역"), "부품 사용 확인");
-      assert.equal(go(chat, "해약 상담으로 이동").scenario.no, 7);
+      assert.equal(value(result, "요청 대상"), "해약 담당 상담사");
+      const handoff = go(chat, "해약 상담 요청");
+      assert.equal(handoff.screen.id, "$handoff");
+      assert.equal(handoff.scenario.no, 47);
     }
     if (suffix !== "067") continue;
     assert.equal(value(result, "처리 내역"), "전체 필터 교체·부품 사용 기록 없음");
@@ -681,7 +689,10 @@ test("47 sends completed filter work to cancellation and only refunds a matched 
     assert.equal(value(review, "환불 사유"), "전환 멤버십");
     assert.equal(value(review, "필터 교체비 납부"), "2026년 11월 · 29,900원");
     assert.equal(value(review, "처리 상태"), "계약자 명의 확인 필요");
-    assert.equal(go(chat, "해약 상담으로 이동").scenario.no, 7);
+    assert.ok(review.actions.every(({ label }) => label !== "해약 상담으로 이동"));
+    const handoff = go(chat, "환불과 해약 상담 요청");
+    assert.equal(handoff.screen.id, "$handoff");
+    assert.equal(value(handoff, "요청 대상"), "필터 교체비 환불 확인 후 해약 담당 상담사");
   }
   const retry = begin(47);
   go(retry, "제휴카드로 다시 결제");
@@ -738,7 +749,11 @@ test("48 distinguishes card and tax limitations and offers authorized payment ch
     go(chat, "계약 확인", { "계약 또는 제품명": `SK-261125-${suffix}` });
     assert.equal(approve(chat).screen.id, expected);
     assert.equal(go(chat, "다음 달 현금영수증 발행 조건 확인").screen.id, "receiptPaymentChange");
-    assert.equal(go(chat, "결제정보 변경").scenario.no, 3);
+    const change = go(chat, "결제정보 변경");
+    assert.equal(change.scenario.no, 3);
+    assert.equal(change.screen.id, "cashReceiptPaymentChangeReview");
+    assert.equal(value(change, "대상 계약"), `SK-••••-5${suffix}`);
+    assert.equal(change.fields.length, 0);
   }
   const taxNumber = begin(48);
   go(taxNumber, "발행번호 안내");
